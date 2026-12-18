@@ -472,7 +472,6 @@ function updateBadges(){
   setBadge('#n-messages', Object.keys(unread).filter(id => rel[id] === 'connected').length);
 }
 function friendly(e){
-  console.error('letsfind error:', e && e.code, e && e.message, e);
   if (!e) return 'Something went wrong. Please try again.';
   if (e.code === 101) return 'Incorrect username or password.';
   if (e.code === 202) return 'That username is already taken.';
@@ -779,7 +778,7 @@ async function authSubmit(){
     $('#auth-pass').value = '';
     await startMember();
   } catch (e) {
-    err.textContent = friendly(e) + (e && e.code ? ` (code ${e.code})` : '');
+    err.textContent = friendly(e);
   } finally {
     btn.disabled = false;
   }
@@ -1142,7 +1141,7 @@ async function adminSignIn(){
     }
     $('#admin-pass').value = '';
     await showAdminApp();
-  } catch (e) { err.textContent = friendly(e) + (e && e.code ? ` (code ${e.code})` : ''); }
+  } catch (e) { err.textContent = friendly(e); }
 }
 async function showAdminApp(){
   $('#admin-login').hidden = true; $('#login').hidden = true; $('#shell').hidden = true;
