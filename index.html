@@ -676,10 +676,14 @@ function renderBag(orderConfirmedId = null, errMsg = '') {
       <div class="modal-body" style="text-align:center;padding:36px 24px">
         <div style="width:52px;height:52px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:grid;place-items:center;margin:0 auto 14px;font-size:24px">✓</div>
         <h3 style="font-size:20px;margin-bottom:8px">Thank you for your order</h3>
-        <p style="font-size:14px;color:var(--muted);margin-bottom:18px">We have received your order. You will pay in cash when it arrives.</p>
+        <p style="font-size:14px;color:var(--muted);margin-bottom:18px">We have received your order. It will arrive within <strong>3 working days</strong>, and you will pay in cash when it arrives.</p>
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px;text-align:left;margin-bottom:18px">
           <small style="color:var(--muted);font-size:12px">Order ID</small>
-          <div style="font-family:monospace;font-weight:700;font-size:14px;margin-top:4px;word-break:break-all">${esc(orderConfirmedId)}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px">
+            <div style="font-family:monospace;font-weight:700;font-size:14px;word-break:break-all">${esc(orderConfirmedId)}</div>
+            <button type="button" class="btn btn-outline btn-sm" data-copy-order-id="${esc(orderConfirmedId)}" style="flex:none">Copy</button>
+          </div>
+          <p style="font-size:12px;color:#475569;margin-top:8px;line-height:1.45">Please keep this <strong>Order ID</strong> — you will need it to track your order anytime under <strong>Track order</strong>.</p>
         </div>
         <button type="button" class="btn btn-primary btn-block" data-track-id="${esc(orderConfirmedId)}" style="margin-bottom:8px">Track this order</button>
         <button type="button" class="btn btn-outline btn-block" data-close="bag-backdrop">Continue shopping</button>
@@ -706,6 +710,10 @@ function renderBag(orderConfirmedId = null, errMsg = '') {
             <div class="summary-row"><span>Subtotal</span><span class="tabular">${money(sub)}</span></div>
             <div class="summary-row"><span>Delivery fee</span><span class="tabular">${money(fee)}</span></div>
             <div class="summary-total"><span>Total (pay on delivery)</span><span class="tabular">${money(total)}</span></div>
+          </div>
+          <div style="border:1px solid #99f6e4;background:#f0fdfa;color:#134e4a;border-radius:6px;padding:12px 14px;font-size:12px;line-height:1.5;margin-bottom:16px">
+            <strong style="display:block;margin-bottom:2px">Orders arrive within 3 working days.</strong>
+            <span>Please keep your Order ID after placing your order so you can track it anytime.</span>
           </div>
           <form id="checkout-form" style="border-top:1px solid var(--border);padding-top:16px">
             <h3 style="font-size:14px;margin-bottom:12px">Delivery details</h3>
@@ -791,6 +799,13 @@ document.addEventListener('click', e => {
   if (remBtn) {
     delete cart[remBtn.dataset.rem];
     renderStorefront(); renderBag(); return;
+  }
+
+  const copyBtn = e.target.closest('[data-copy-order-id]');
+  if (copyBtn) {
+    const id = copyBtn.dataset.copyOrderId;
+    if (navigator.clipboard) navigator.clipboard.writeText(id).then(() => { copyBtn.textContent = 'Copied'; setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000); }).catch(() => toast('Order ID: ' + id));
+    return;
   }
 
   const trackShortcut = e.target.closest('[data-track-id]');
@@ -985,11 +1000,10 @@ function renderAdmin(loginErr = '') {
   root.innerHTML = `<div class="admin-shell">
     <aside class="admin-sidebar no-print">
       <div class="admin-brand"><svg class="brand-mark" width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-a" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-a)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-a)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA Admin</span></div>
-      <nav class="admin-nav">${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : ''}</button>`).join('')}</nav>
+      <nav class="admin-nav">${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : ''}</button>`).join('')}<button type="button" data-adm-signout style="color:var(--danger)"><span>Sign out</span></button></nav>
       <div class="admin-side-foot">
         <div style="font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis">${esc(adminUser?.email || '')}</div>
         <a href="#top" style="padding:6px 0;color:var(--ink-2)">View storefront ↗</a>
-        <button type="button" data-adm-signout style="background:none;border:0;padding:6px 0;text-align:left;color:var(--danger);cursor:pointer;font-weight:500">Sign out</button>
       </div>
     </aside>
     <div class="admin-main">
