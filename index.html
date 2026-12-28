@@ -291,6 +291,10 @@
     background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 0;
     box-shadow: 0 12px 28px rgba(15,23,42,0.14);
   }
+  .status-pop-menu-up {
+    top: auto; bottom: calc(100% + 6px); width: 100%; z-index: 45;
+    box-shadow: 0 -4px 24px rgba(15,23,42,0.16);
+  }
   .status-pop-opt {
     display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; background: transparent;
     color: #334155; font-size: 14px; text-align: left; cursor: pointer;
@@ -592,6 +596,7 @@ let activeCat = '', searchQ = '', sortMode = 'default';
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
 let adminOrders = [], adminProducts = [], adminSettings = {}, adminErrors = [], adminFlash = '';
 let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null;
+let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false;
 let loginEmail = '', loginPassword = '', loginBusy = false;
 
 function getMergedCategories(customCats, prods) {
@@ -941,6 +946,7 @@ document.addEventListener('submit', async e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    if (dlgOrderStatusOpen) { dlgOrderStatusOpen = false; updateDlgStatusUI(); return; }
     ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop'].forEach(hideBack);
     $('#mobile-nav').hidden = true;
     if (adminMenuOpen) { adminMenuOpen = false; if (location.hash.toLowerCase() === '#admin') renderAdmin(); }
@@ -955,6 +961,10 @@ document.addEventListener('mousedown', e => {
   if (oStatusOpen && !e.target.closest('#ao-status-wrap')) {
     oStatusOpen = false;
     updateStatusFilterUI();
+  }
+  if (dlgOrderStatusOpen && !e.target.closest('#dlg-status-wrap')) {
+    dlgOrderStatusOpen = false;
+    updateDlgStatusUI();
   }
 });
 
@@ -1163,8 +1173,31 @@ function renderAdmin(loginErr = '') {
   </div>`;
 }
 
+function dlgStatusHtml() {
+  const lbl = `<span class="status-dot" style="background:${statusColor(dlgOrderStatus)};margin-right:0"></span><span>${esc(dlgOrderStatus)}</span>`;
+  const arrow = `<span style="font-size:11px;color:var(--muted);transform:${dlgOrderStatusOpen ? 'rotate(180deg)' : 'none'};transition:transform .15s">▾</span>`;
+  const menu = dlgOrderStatusOpen ? `<div class="status-pop-menu status-pop-menu-up" role="listbox" aria-label="Order status">
+    ${STATUSES.map(s => {
+      const act = dlgOrderStatus === s;
+      return `<button type="button" class="status-pop-opt ${act ? 'active' : ''}" role="option" aria-selected="${act}" data-dlg-status-opt="${esc(s)}">
+        <span class="dot" style="background:${statusColor(s)}"></span><span class="txt">${esc(s)}</span><span class="chk">${act ? '✓' : ''}</span>
+      </button>`;
+    }).join('')}
+  </div>` : '';
+  return `<button type="button" class="status-pop-btn" id="dlg-status-btn" style="width:100%;height:40px" aria-haspopup="listbox" aria-expanded="${dlgOrderStatusOpen}" aria-label="Order status"><span class="status-pop-lbl">${lbl}</span>${arrow}</button>${menu}`;
+}
+
+function updateDlgStatusUI() {
+  const wrap = $('#dlg-status-wrap');
+  if (wrap) wrap.innerHTML = dlgStatusHtml();
+  const inp = $('#dlg-order-status-input');
+  if (inp) inp.value = dlgOrderStatus;
+}
+
 function openOrderDlg(o) {
   const c = o.customer || {}, st = o.status || 'Pending', total = orderTotal(o);
+  dlgOrderStatus = st;
+  dlgOrderStatusOpen = false;
   const waMsg = encodeURIComponent(`Hello ${c.name || ''}, this is NEENA about order ${o.id} (${money(total)}): ${st}.`);
   $('#admin-dlg').innerHTML = `<div class="modal-head no-print"><div><h2>Order ${esc(o.id)}</h2><small style="color:var(--muted)">${readableDate(o.createdAt)}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
     <form class="modal-body" id="adm-order-form" data-id="${esc(o.id)}">
@@ -1179,7 +1212,7 @@ function openOrderDlg(o) {
         <tr style="background:var(--surface)"><td colspan="2"><strong>Total</strong></td><td class="num tabular"><strong>${money(total)}</strong></td></tr>
       </tbody></table></div>
       <div class="no-print two-col">
-        <div class="field"><label>Status</label><select class="select" name="status">${STATUSES.map(s => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+        <div class="field"><label>Status</label><input type="hidden" name="status" id="dlg-order-status-input" value="${esc(st)}"><div class="status-pop-wrap" id="dlg-status-wrap">${dlgStatusHtml()}</div></div>
         <div class="field" style="display:flex;align-items:flex-end;padding-bottom:8px"><label style="display:flex;align-items:center;gap:8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="paid" ${o.paid ? 'checked' : ''}> Cash collected</label></div>
       </div>
       <div class="field no-print"><label>Private note</label><textarea class="textarea" name="note">${esc(o.note || '')}</textarea></div>
@@ -1327,6 +1360,14 @@ $('#admin-view').addEventListener('click', async e => {
 });
 
 $('#admin-dlg').addEventListener('click', async e => {
+  if (e.target.closest('#dlg-status-btn')) { dlgOrderStatusOpen = !dlgOrderStatusOpen; updateDlgStatusUI(); return; }
+  const dStOpt = e.target.closest('[data-dlg-status-opt]');
+  if (dStOpt) {
+    dlgOrderStatus = dStOpt.dataset.dlgStatusOpt;
+    dlgOrderStatusOpen = false;
+    updateDlgStatusUI();
+    return;
+  }
   const delBtn = e.target.closest('[data-adm-del]');
   if (delBtn) {
     const p = adminProducts.find(x => x.id === delBtn.dataset.admDel); if (!p) return;
