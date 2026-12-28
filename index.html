@@ -290,6 +290,15 @@
     .product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .hero-grid { grid-template-columns: 1fr; gap: 28px; }
   }
+  .cat-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cat-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 500; border: 1px solid #99f6e4; background: #f0fdfa; color: #115e59; }
+  .cat-chip-default { border-color: var(--border); background: var(--surface); color: #475569; font-weight: 400; }
+  .cat-chip button { background: none; border: 0; padding: 0 2px; line-height: 1; font-size: 15px; color: #0f766e; cursor: pointer; }
+  .cat-chip button:hover { color: var(--danger); }
+  .img-pv-wrap { position: relative; display: inline-block; margin-top: 8px; }
+  .img-pv-wrap .img-preview { display: block; margin-top: 0; }
+  .img-pv-del { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border: 0; border-radius: 6px; background: rgba(15,23,42,0.82); color: #fff; font-size: 15px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .img-pv-del:hover { background: var(--danger); }
   @media (max-width: 860px) {
     .admin-sidebar { display: none; }
     .admin-mobile-tabs { display: flex; }
@@ -532,6 +541,15 @@ let activeCat = '', searchQ = '', sortMode = 'default';
 let isAdmin = false, adminUser = null, adminTab = 'Overview';
 let adminOrders = [], adminProducts = [], adminSettings = {}, adminErrors = [], adminFlash = '';
 let oSearch = '', oStatus = '', oFrom = '', oTo = '', adminTimer = null;
+let loginEmail = '', loginPassword = '', loginBusy = false;
+
+function getMergedCategories(customCats, prods) {
+  const seen = new Set(), out = [];
+  CATEGORIES.forEach(c => { if (!seen.has(c.slug)) { seen.add(c.slug); out.push({ slug: c.slug, name: c.name }); } });
+  (customCats || []).forEach(raw => { const name = String(raw || '').trim(), s = slug(name); if (s && !seen.has(s)) { seen.add(s); out.push({ slug: s, name }); } });
+  (prods || []).forEach(p => { const name = String(p.category || '').trim(), s = slug(name); if (s && !seen.has(s)) { seen.add(s); out.push({ slug: s, name }); } });
+  return out;
+}
 
 function saveCart() { try { localStorage.setItem('akatiCart', JSON.stringify(cart)); } catch {} }
 function cartLines() {
@@ -539,7 +557,7 @@ function cartLines() {
 }
 function feeNum() { return settings.deliveryFee !== undefined && settings.deliveryFee !== '' ? Number(settings.deliveryFee) : 30; }
 
-function applySettingsToStore() {
+function applySettingsToStore(refreshCatalog = false) {
   const f = money(feeNum());
   $('#assurance-fee').textContent = `Standard delivery fee of ${f}. Pay when it arrives.`;
   $('#footer-fee').textContent = `Standard delivery fee: ${f}`;
@@ -551,6 +569,7 @@ function applySettingsToStore() {
   if (settings.supportEmail) contact.push(`<li>Email: <a href="mailto:${esc(settings.supportEmail)}">${esc(settings.supportEmail)}</a></li>`);
   contact.push('<li>Accra, Ghana · Pay on delivery</li>');
   $('#footer-contact').innerHTML = contact.join('');
+  if (refreshCatalog) renderStorefront();
 }
 
 function renderStorefront() {
@@ -566,9 +585,7 @@ function renderStorefront() {
     </button>`;
   }).join('');
 
-  const known = new Set(CATEGORIES.map(c => c.slug));
-  const opts = [...CATEGORIES.map(c => ({ slug: c.slug, name: c.name }))];
-  visible.forEach(p => { const s = slug(p.category); if (s && !known.has(s)) { known.add(s); opts.push({ slug: s, name: p.category }); } });
+  const opts = getMergedCategories(settings.customCategories, visible);
 
   $('#cat-bar').innerHTML = `<button type="button" class="cat-btn ${activeCat === '' ? 'active' : ''}" data-cat="">All items</button>` +
     opts.map(c => `<button type="button" class="cat-btn ${activeCat === c.slug ? 'active' : ''}" data-cat="${esc(c.slug)}">${esc(c.name)}</button>`).join('');
@@ -839,7 +856,7 @@ async function loadAdminData() {
     F.getDoc(F.doc(db, 'settings', 'shop')).then(s => adminSettings = s.data() || {}).catch(() => adminErrors.push('Could not load settings.'))
   ]);
   if (adminProducts.length) { products = adminProducts; renderStorefront(); }
-  settings = { ...settings, ...adminSettings }; applySettingsToStore();
+  settings = { ...settings, ...adminSettings }; applySettingsToStore(true);
   renderAdmin();
 }
 
@@ -878,9 +895,9 @@ function renderAdmin(loginErr = '') {
       <p style="font-size:14px;color:var(--muted);margin-bottom:20px">Sign in with your owner email and password to manage orders and inventory.</p>
       ${loginErr ? `<div class="alert alert-err">${esc(loginErr)}</div>` : ''}
       <form id="admin-login-form">
-        <div class="field"><label>Email</label><input class="input" name="email" type="email" required autocomplete="username" placeholder="Your admin email"></div>
-        <div class="field"><label>Password</label><input class="input" name="password" type="password" required autocomplete="current-password" placeholder="Your password"></div>
-        <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+        <div class="field"><label>Email</label><input class="input" name="email" type="email" required autocomplete="username" placeholder="Your admin email" value="${esc(loginEmail)}"></div>
+        <div class="field"><label>Password</label><input class="input" name="password" type="password" required autocomplete="current-password" placeholder="Your password" value="${esc(loginPassword)}"></div>
+        <button type="submit" class="btn btn-primary btn-block" ${loginBusy ? 'disabled' : ''}>${loginBusy ? 'Please wait…' : 'Sign in'}</button>
       </form>
       <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px;color:var(--muted)">
         <a href="#top" style="font-weight:600;color:var(--ink-2)">← Back to shop</a><span>For NEENA owners only</span>
@@ -953,6 +970,15 @@ function renderAdmin(loginErr = '') {
       <div class="field"><label>Support email</label><input class="input" name="supportEmail" type="email" value="${esc(adminSettings.supportEmail ?? '')}"></div></div>
       <div class="field"><label>Shop notice (shown in announcement bar)</label><input class="input" name="notice" type="text" value="${esc(adminSettings.notice ?? '')}"></div>
       <button type="submit" class="btn btn-primary">Save settings</button></form>
+      <div class="panel"><h2 style="font-size:16px;margin-bottom:6px">Categories</h2>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Add extra categories to show in the storefront and when adding products.</p>
+        <form id="adm-cat-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+          <input class="input" id="new-cat-input" name="categoryName" type="text" required placeholder="e.g. Groceries, Stationery, Sports" style="flex:1;min-width:180px">
+          <button type="submit" class="btn btn-primary">+ Add category</button>
+        </form>
+        ${(adminSettings.customCategories || []).length ? `<div style="margin-bottom:14px"><div style="font-size:12px;font-weight:500;color:#475569;margin-bottom:8px">Assigned custom categories</div><div class="cat-chips">${(adminSettings.customCategories || []).map(c => `<span class="cat-chip">${esc(c)}<button type="button" data-del-cat="${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join('')}</div></div>` : ''}
+        <div style="padding-top:12px;border-top:1px solid var(--border)"><div style="font-size:12px;font-weight:500;color:var(--muted);margin-bottom:8px">Default categories</div><div class="cat-chips">${CATEGORIES.map(c => `<span class="cat-chip cat-chip-default">${esc(c.name)}</span>`).join('')}</div></div>
+      </div>
       <div class="panel"><h2 style="font-size:16px;margin-bottom:6px">Backup</h2><p style="font-size:13px;color:var(--muted);margin-bottom:12px">Download a JSON copy of all orders, products, and settings.</p><button type="button" class="btn btn-outline" data-adm-backup>Download all data</button></div>`;
   }
 
@@ -1019,7 +1045,7 @@ function openProductDlg(p = null) {
     <form class="modal-body" id="adm-prod-form" data-id="${esc(p?.id || '')}">
       <div class="field"><label>Name</label><input class="input" name="name" required value="${esc(item.name || '')}"></div>
       <div class="two-col">
-        <div class="field"><label>Category</label><input class="input" name="category" list="cat-list" value="${esc(item.category || '')}"><datalist id="cat-list">${CATEGORIES.map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist></div>
+        <div class="field"><label>Category</label><input class="input" name="category" list="cat-list" value="${esc(item.category || '')}"><datalist id="cat-list">${getMergedCategories(adminSettings.customCategories).map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist></div>
         <div class="two-col">
           <div class="field"><label>Price (GH₵)</label><input class="input tabular" name="price" type="number" min="0" step="any" required value="${esc(item.price ?? '')}"></div>
           <div class="field"><label>Stock</label><input class="input tabular" name="stock" type="number" min="0" step="1" required value="${esc(item.stock ?? '')}"></div>
@@ -1027,7 +1053,16 @@ function openProductDlg(p = null) {
       </div>
       <div class="field"><label>Description</label><textarea class="textarea" name="description">${esc(item.description || '')}</textarea></div>
       <div class="field"><label>Image link</label><input class="input" name="image" value="${esc(item.image || '')}" placeholder="https://... or upload below"></div>
-      <div class="field"><label>Upload image from device</label><input type="file" accept="image/*" id="adm-img-upload">${item.image ? `<img src="${esc(item.image)}" class="img-preview" id="adm-img-pv" alt="">` : `<img class="img-preview" id="adm-img-pv" hidden alt="">`}</div>
+      <div class="field"><label>Upload image from device</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <input type="file" accept="image/*" id="adm-img-upload">
+          <button type="button" class="btn btn-danger-outline btn-sm" id="adm-img-clear" ${item.image ? '' : 'hidden'}>Delete image</button>
+        </div>
+        <div class="img-pv-wrap" id="adm-img-pv-wrap" ${item.image ? '' : 'hidden'}>
+          <img ${item.image ? `src="${esc(item.image)}"` : ''} class="img-preview" id="adm-img-pv" alt="Preview">
+          <button type="button" class="img-pv-del" id="adm-img-clear-x" aria-label="Delete product image" title="Delete image">×</button>
+        </div>
+      </div>
       <div class="field"><label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" name="visible" ${item.visible !== false ? 'checked' : ''}> Show in shop</label></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
         ${p ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:auto" data-adm-del="${esc(p.id)}">Delete</button>` : ''}
@@ -1084,6 +1119,18 @@ $('#admin-view').addEventListener('click', async e => {
   }
   if (e.target.closest('[data-adm-backup]')) {
     downloadText('neena-backup.json', JSON.stringify({ orders: adminOrders, products: adminProducts, settings: adminSettings }, null, 2));
+    return;
+  }
+  const rmCat = e.target.closest('[data-del-cat]');
+  if (rmCat) {
+    const name = rmCat.dataset.delCat;
+    const next = (adminSettings.customCategories || []).filter(c => c !== name);
+    const merged = { ...adminSettings, customCategories: next };
+    try {
+      await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
+      adminSettings = merged; settings = { ...settings, customCategories: next };
+      adminFlash = `Category "${name}" removed.`; renderAdmin(); applySettingsToStore(true);
+    } catch { adminErrors = ['Could not remove category.']; renderAdmin(); }
   }
 });
 
@@ -1094,6 +1141,15 @@ $('#admin-dlg').addEventListener('click', async e => {
     $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Delete this product?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
       <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px"><strong>${esc(p.name)}</strong> will be removed from the shop.</p>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-adm-del-ok="${esc(p.id)}">Delete</button></div></div>`;
+    return;
+  }
+  if (e.target.closest('#adm-img-clear') || e.target.closest('#adm-img-clear-x')) {
+    const form = $('#adm-prod-form');
+    if (form) form.elements.image.value = '';
+    const fi = $('#adm-img-upload'); if (fi) fi.value = '';
+    const pv = $('#adm-img-pv'); if (pv) pv.removeAttribute('src');
+    const wrap = $('#adm-img-pv-wrap'); if (wrap) wrap.hidden = true;
+    const cb = $('#adm-img-clear'); if (cb) cb.hidden = true;
     return;
   }
   const ok = e.target.closest('[data-adm-del-ok]');
@@ -1111,12 +1167,24 @@ $('#admin-dlg').addEventListener('change', async e => {
   try {
     const url = await shrinkFile(f);
     $('#adm-prod-form').elements.image.value = url;
-    const pv = $('#adm-img-pv'); pv.src = url; pv.hidden = false;
+    const pv = $('#adm-img-pv'); pv.src = url;
+    const wrap = $('#adm-img-pv-wrap'); if (wrap) wrap.hidden = false;
+    const cb = $('#adm-img-clear'); if (cb) cb.hidden = false;
   } catch { toast('Could not read that image.'); }
 });
 
+$('#admin-dlg').addEventListener('input', e => {
+  if (e.target.name !== 'image') return;
+  const val = e.target.value.trim();
+  const pv = $('#adm-img-pv'), wrap = $('#adm-img-pv-wrap'), cb = $('#adm-img-clear');
+  if (val && validImg(val)) { if (pv) pv.src = val; if (wrap) wrap.hidden = false; if (cb) cb.hidden = false; }
+  else { if (pv) pv.removeAttribute('src'); if (wrap) wrap.hidden = true; if (cb) cb.hidden = !val; }
+});
+
 $('#admin-view').addEventListener('input', e => {
-  const { id, value } = e.target;
+  const { id, name, value } = e.target;
+  if (name === 'email' && e.target.closest('#admin-login-form')) { loginEmail = value; return; }
+  if (name === 'password' && e.target.closest('#admin-login-form')) { loginPassword = value; return; }
   if (id === 'ao-search') oSearch = value;
   else if (id === 'ao-status') oStatus = value;
   else if (id === 'ao-from') oFrom = value;
@@ -1129,8 +1197,16 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'admin-login-form') {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    try { await U.signInWithEmailAndPassword(auth, d.email.trim(), d.password); }
-    catch (err) { renderAdmin(`Sign-in failed. Check your email, password and connection. (${err.code || 'error'})`); }
+    loginEmail = String(d.email || '').trim();
+    loginPassword = String(d.password || '');
+    loginBusy = true;
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Please wait…'; }
+    try { await U.signInWithEmailAndPassword(auth, loginEmail, loginPassword); }
+    catch (err) {
+      loginBusy = false;
+      renderAdmin(`Sign-in failed. Check your email, password and connection. (${err.code || 'error'})`);
+    }
   }
   if (e.target.id === 'adm-order-form') {
     e.preventDefault();
@@ -1151,9 +1227,24 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'adm-settings-form') {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    await F.setDoc(F.doc(db, 'settings', 'shop'), d);
-    adminSettings = d; settings = { ...settings, ...d };
+    const merged = { ...d, customCategories: adminSettings.customCategories || [] };
+    await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
+    adminSettings = merged; settings = { ...settings, ...merged };
     adminFlash = 'Settings saved.'; renderAdmin(); applySettingsToStore();
+  }
+  if (e.target.id === 'adm-cat-form') {
+    e.preventDefault();
+    const inp = $('#new-cat-input'), name = (inp ? inp.value : '').trim(), s = slug(name);
+    if (!name || !s) return;
+    const exists = [...CATEGORIES.map(c => c.slug), ...(adminSettings.customCategories || []).map(c => slug(c))];
+    if (exists.includes(s)) { adminErrors = [`Category "${name}" already exists.`]; renderAdmin(); return; }
+    const next = [...(adminSettings.customCategories || []), name];
+    const merged = { ...adminSettings, customCategories: next };
+    try {
+      await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
+      adminSettings = merged; settings = { ...settings, customCategories: next };
+      adminErrors = []; adminFlash = `Category "${name}" added.`; renderAdmin(); applySettingsToStore(true);
+    } catch { adminErrors = ['Could not save category.']; renderAdmin(); }
   }
 });
 
@@ -1177,13 +1268,17 @@ U.onAuthStateChanged(auth, async u => {
   if (u) {
     try { isAdmin = (await F.getDoc(F.doc(db, 'admins', u.uid))).exists(); } catch {}
     if (!isAdmin) {
+      loginBusy = false;
       const msg = 'This account is not an admin. Its user ID is ' + u.uid;
       await U.signOut(auth);
       if (location.hash.toLowerCase() === '#admin') renderAdmin(msg);
       return;
     }
+    loginBusy = false; loginPassword = '';
     adminUser = u;
     if (location.hash.toLowerCase() === '#admin') await loadAdminData();
+  } else {
+    loginBusy = false;
   }
   if (location.hash.toLowerCase() === '#admin') renderAdmin();
 });
@@ -1191,7 +1286,7 @@ U.onAuthStateChanged(auth, async u => {
 renderStorefront();
 syncRoute();
 listCol('products').then(l => { if (l.length) { products = l; renderStorefront(); } }).catch(() => {});
-F.getDoc(F.doc(db, 'settings', 'shop')).then(s => { if (s.data()) { settings = { ...settings, ...s.data() }; applySettingsToStore(); } }).catch(() => {});
+F.getDoc(F.doc(db, 'settings', 'shop')).then(s => { if (s.data()) { settings = { ...settings, ...s.data() }; applySettingsToStore(true); } }).catch(() => {});
 </script>
 </body>
 </html>
