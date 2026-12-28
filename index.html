@@ -247,27 +247,61 @@
 
   .admin-login-wrap { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--surface); }
   .admin-login-card { width: 100%; max-width: 420px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 32px; }
-  .admin-shell { min-height: 100dvh; display: flex; background: var(--surface); }
-  .admin-sidebar {
-    width: 240px; flex: none; background: #fff; border-right: 1px solid var(--border);
-    display: flex; flex-direction: column; position: sticky; top: 0; height: 100dvh;
+  .admin-shell { min-height: 100dvh; display: flex; flex-direction: column; background: var(--surface); }
+  .adm-drawer-wrap { position: fixed; inset: 0; z-index: 50; display: flex; }
+  .adm-drawer-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.42); backdrop-filter: blur(1px); }
+  .adm-drawer {
+    position: relative; z-index: 1; width: 260px; max-width: 82vw; height: 100dvh;
+    background: #fff; border-right: 1px solid var(--border); box-shadow: 0 20px 48px rgba(15,23,42,0.18);
+    display: flex; flex-direction: column;
   }
-  .admin-brand { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 22px; border-bottom: 1px solid var(--border); font-family: var(--font-display); font-size: 16px; font-weight: 800; }
-  .admin-nav { padding: 12px; display: grid; gap: 4px; flex: 1; align-content: start; }
+  .admin-brand { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--border); font-family: var(--font-display); font-size: 16px; font-weight: 800; }
+  .admin-brand-l { display: inline-flex; align-items: center; gap: 10px; }
+  .admin-nav { padding: 12px; display: grid; gap: 4px; flex: 1; align-content: start; overflow-y: auto; }
   .admin-nav button {
-    display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 9px 12px;
+    display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 10px 12px;
     border: 0; border-radius: 6px; background: transparent; color: #475569; font-size: 14px; font-weight: 500; cursor: pointer; text-align: left;
   }
   .admin-nav button:hover { background: var(--surface-2); color: var(--ink); }
   .admin-nav button.active { background: var(--ink); color: #fff; }
+  .admin-nav-sep { height: 1px; background: var(--border); margin: 6px 4px; }
   .admin-side-foot { padding: 14px 16px; border-top: 1px solid var(--border); display: grid; gap: 6px; font-size: 13px; }
   .admin-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .admin-topbar {
     height: 64px; background: #fff; border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px; position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 20px; position: sticky; top: 0; z-index: 20;
   }
-  .admin-mobile-tabs { display: none; overflow-x: auto; gap: 6px; padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--border); }
-  .admin-content { padding: 24px; max-width: 1120px; width: 100%; }
+  .admin-topbar-l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .adm-burger {
+    position: relative; width: 36px; height: 36px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--border-strong); border-radius: 6px; background: #fff; color: var(--ink); font-size: 18px; line-height: 1; cursor: pointer;
+  }
+  .adm-burger:hover { background: var(--surface); }
+  .adm-burger-dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: #f59e0b; border: 2px solid #fff; }
+  .admin-content { padding: 24px; max-width: 1280px; margin: 0 auto; width: 100%; }
+  .status-pop-wrap { position: relative; }
+  .status-pop-btn {
+    height: 38px; min-width: 156px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 6px;
+    background: #fff; color: #334155; font-size: 14px; display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; white-space: nowrap;
+  }
+  .status-pop-btn:hover { background: var(--surface); }
+  .status-pop-lbl { display: inline-flex; align-items: center; gap: 8px; }
+  .status-pop-menu {
+    position: absolute; left: 0; top: calc(100% + 6px); z-index: 35; width: 228px;
+    background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 0;
+    box-shadow: 0 12px 28px rgba(15,23,42,0.14);
+  }
+  .status-pop-opt {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; background: transparent;
+    color: #334155; font-size: 14px; text-align: left; cursor: pointer;
+  }
+  .status-pop-opt:hover { background: var(--surface); }
+  .status-pop-opt.active { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+  .status-pop-opt .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .status-pop-opt .txt { flex: 1; }
+  .status-pop-opt .cnt { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .status-pop-opt .chk { font-size: 12px; color: var(--ink); font-weight: 700; width: 14px; text-align: center; }
+  .status-pop-sep { height: 1px; background: #f1f5f9; margin: 4px 0; }
   .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 24px; }
   .stat-card { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
   .stat-card small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
@@ -316,8 +350,8 @@
   .pdp-specs dt { color: var(--muted); font-weight: 500; }
   .pdp-specs dd { margin: 0; color: var(--ink); font-weight: 500; text-align: right; }
   @media (max-width: 860px) {
-    .admin-sidebar { display: none; }
-    .admin-mobile-tabs { display: flex; }
+    .admin-topbar { padding: 0 14px; }
+    .admin-content { padding: 16px; }
     .stat-grid { grid-template-columns: repeat(2, 1fr); }
     .two-col { grid-template-columns: 1fr; }
   }
@@ -554,9 +588,9 @@ let settings = { deliveryFee: 30 };
 let cart = {};
 try { cart = JSON.parse(localStorage.getItem('akatiCart')) || {}; } catch {}
 let activeCat = '', searchQ = '', sortMode = 'default';
-let isAdmin = false, adminUser = null, adminTab = 'Overview';
+let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false;
 let adminOrders = [], adminProducts = [], adminSettings = {}, adminErrors = [], adminFlash = '';
-let oSearch = '', oStatus = '', oFrom = '', oTo = '', adminTimer = null;
+let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null;
 let loginEmail = '', loginPassword = '', loginBusy = false;
 
 function getMergedCategories(customCats, prods) {
@@ -905,9 +939,21 @@ document.addEventListener('submit', async e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop'].forEach(hideBack); $('#mobile-nav').hidden = true; }
+  if (e.key === 'Escape') {
+    ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop'].forEach(hideBack);
+    $('#mobile-nav').hidden = true;
+    if (adminMenuOpen) { adminMenuOpen = false; if (location.hash.toLowerCase() === '#admin') renderAdmin(); }
+    if (oStatusOpen) { oStatusOpen = false; updateStatusFilterUI(); }
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !$('#storefront-view').hidden) {
     e.preventDefault(); $('#shop').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#search-input').focus(), 180);
+  }
+});
+
+document.addEventListener('mousedown', e => {
+  if (oStatusOpen && !e.target.closest('#ao-status-wrap')) {
+    oStatusOpen = false;
+    updateStatusFilterUI();
   }
 });
 
@@ -947,6 +993,30 @@ function ordersTableHtml(list, empty) {
       </tr>`;
     }).join('')}
   </tbody></table></div>`;
+}
+
+function statusFilterHtml() {
+  const lbl = oStatus ? `<span class="status-dot" style="background:${statusColor(oStatus)};margin-right:0"></span><span>${esc(oStatus)}</span>` : `<span>All statuses</span>`;
+  const arrow = `<span style="font-size:11px;color:var(--muted);transform:${oStatusOpen ? 'rotate(180deg)' : 'none'};transition:transform .15s">▾</span>`;
+  const menu = oStatusOpen ? `<div class="status-pop-menu" role="listbox" aria-label="Order statuses">
+    <button type="button" class="status-pop-opt ${oStatus === '' ? 'active' : ''}" role="option" aria-selected="${oStatus === ''}" data-status-opt="">
+      <span class="dot" style="background:#cbd5e1"></span><span class="txt">All statuses</span><span class="cnt">${adminOrders.length}</span><span class="chk">${oStatus === '' ? '✓' : ''}</span>
+    </button>
+    <div class="status-pop-sep"></div>
+    ${STATUSES.map(s => {
+      const cnt = adminOrders.filter(o => (o.status || 'Pending') === s).length;
+      const act = oStatus === s;
+      return `<button type="button" class="status-pop-opt ${act ? 'active' : ''}" role="option" aria-selected="${act}" data-status-opt="${esc(s)}">
+        <span class="dot" style="background:${statusColor(s)}"></span><span class="txt">${esc(s)}</span><span class="cnt">${cnt}</span><span class="chk">${act ? '✓' : ''}</span>
+      </button>`;
+    }).join('')}
+  </div>` : '';
+  return `<button type="button" class="status-pop-btn" id="ao-status-btn" aria-haspopup="listbox" aria-expanded="${oStatusOpen}" aria-label="Filter by status"><span class="status-pop-lbl">${lbl}</span>${arrow}</button>${menu}`;
+}
+
+function updateStatusFilterUI() {
+  const wrap = $('#ao-status-wrap');
+  if (wrap) wrap.innerHTML = statusFilterHtml();
 }
 
 function renderAdmin(loginErr = '') {
@@ -992,7 +1062,7 @@ function renderAdmin(loginErr = '') {
   } else if (adminTab === 'Orders') {
     body = `<div class="admin-bar">
       <input class="input" id="ao-search" type="search" placeholder="Order, name, phone, town…" value="${esc(oSearch)}">
-      <select class="select" id="ao-status"><option value="">All statuses</option>${STATUSES.map(s => `<option ${s === oStatus ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      <div class="status-pop-wrap" id="ao-status-wrap">${statusFilterHtml()}</div>
       <input class="input" id="ao-from" type="date" style="width:auto" value="${oFrom}">
       <input class="input" id="ao-to" type="date" style="width:auto" value="${oTo}">
       <button type="button" class="btn btn-outline" data-adm-csv>Download CSV</button>
@@ -1045,24 +1115,40 @@ function renderAdmin(loginErr = '') {
       <div class="panel"><h2 style="font-size:16px;margin-bottom:6px">Backup</h2><p style="font-size:13px;color:var(--muted);margin-bottom:12px">Download a JSON copy of all orders, products, and settings.</p><button type="button" class="btn btn-outline" data-adm-backup>Download all data</button></div>`;
   }
 
-  root.innerHTML = `<div class="admin-shell">
-    <aside class="admin-sidebar no-print">
-      <div class="admin-brand"><svg class="brand-mark" width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-a" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-a)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-a)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA Admin</span></div>
-      <nav class="admin-nav">${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : ''}</button>`).join('')}<button type="button" data-adm-signout style="color:var(--danger)"><span>Sign out</span></button></nav>
+  const drawer = adminMenuOpen ? `<div class="adm-drawer-wrap no-print" role="dialog" aria-modal="true" aria-label="Admin navigation menu">
+    <div class="adm-drawer-bg" data-adm-menu-close></div>
+    <aside class="adm-drawer">
+      <div class="admin-brand">
+        <span class="admin-brand-l"><svg class="brand-mark" width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-a" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-a)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-a)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA Admin</span></span>
+        <button type="button" class="icon-close" data-adm-menu-close aria-label="Close menu">×</button>
+      </div>
+      <nav class="admin-nav">
+        ${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : ''}</button>`).join('')}
+        <div class="admin-nav-sep"></div>
+        <button type="button" data-adm-signout style="color:var(--danger)"><span>Sign out</span></button>
+      </nav>
       <div class="admin-side-foot">
         <div style="font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis">${esc(adminUser?.email || '')}</div>
-        <a href="#top" style="padding:6px 0;color:var(--ink-2)">View storefront ↗</a>
+        <a href="#top" data-adm-menu-close style="padding:6px 0;color:var(--ink-2)">View storefront ↗</a>
       </div>
     </aside>
+  </div>` : '';
+
+  root.innerHTML = `<div class="admin-shell">
+    ${drawer}
     <div class="admin-main">
       <header class="admin-topbar no-print">
-        <h1 style="font-size:18px;font-weight:700">${adminTab}</h1>
-        <div style="display:flex;gap:8px">
+        <div class="admin-topbar-l">
+          <button type="button" class="adm-burger" data-adm-menu-open aria-label="Open admin menu" aria-expanded="${adminMenuOpen}">☰${pending.length ? '<span class="adm-burger-dot" aria-hidden="true"></span>' : ''}</button>
+          <span class="wordmark" style="font-size:15px"><svg class="brand-mark" width="24" height="24" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-ah" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-ah)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-ah)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span>
+          <span style="color:#cbd5e1">/</span>
+          <h1 style="font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${adminTab}</h1>
+        </div>
+        <div style="display:flex;gap:8px;flex:none">
           <button type="button" class="btn btn-outline btn-sm" data-adm-refresh>Refresh</button>
           <a href="#top" class="btn btn-outline btn-sm">Shop</a>
         </div>
       </header>
-      <nav class="admin-mobile-tabs no-print">${TABS.map(t => `<button type="button" class="btn btn-sm ${t === adminTab ? 'btn-primary' : 'btn-outline'}" data-adm-tab="${t}">${t}${t === 'Orders' && pending.length ? ` (${pending.length})` : ''}</button>`).join('')}<button type="button" class="btn btn-sm btn-danger-outline" data-adm-signout>Sign out</button></nav>
       <main class="admin-content">
         ${adminFlash ? `<div class="alert alert-ok">${esc(adminFlash)}</div>` : ''}
         ${adminErrors.map(e => `<div class="alert alert-err">${esc(e)}</div>`).join('')}
@@ -1186,9 +1272,18 @@ function shrinkFile(file) {
 }
 
 $('#admin-view').addEventListener('click', async e => {
-  const t = e.target.closest('[data-adm-tab]'); if (t) { adminTab = t.dataset.admTab; adminFlash = ''; renderAdmin(); return; }
+  if (e.target.closest('[data-adm-menu-open]')) { adminMenuOpen = true; renderAdmin(); return; }
+  if (e.target.closest('[data-adm-menu-close]')) { adminMenuOpen = false; renderAdmin(); return; }
+  if (e.target.closest('#ao-status-btn')) { oStatusOpen = !oStatusOpen; updateStatusFilterUI(); return; }
+  const stOpt = e.target.closest('[data-status-opt]');
+  if (stOpt) {
+    oStatus = stOpt.dataset.statusOpt; oStatusOpen = false; updateStatusFilterUI();
+    const box = $('#ao-list'); if (box) box.innerHTML = ordersTableHtml(filteredAdminOrders(), 'No orders match your filters.');
+    return;
+  }
+  const t = e.target.closest('[data-adm-tab]'); if (t) { adminTab = t.dataset.admTab; adminFlash = ''; adminMenuOpen = false; oStatusOpen = false; renderAdmin(); return; }
   if (e.target.closest('[data-adm-refresh]')) { await loadAdminData(); return; }
-  if (e.target.closest('[data-adm-signout]')) { await U.signOut(auth); return; }
+  if (e.target.closest('[data-adm-signout]')) { adminMenuOpen = false; oStatusOpen = false; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-adm-order]'); if (oBtn) { const o = adminOrders.find(x => x.id === oBtn.dataset.admOrder); if (o) openOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-adm-prod]'); if (pBtn) { openProductDlg(pBtn.dataset.admProd ? adminProducts.find(x => x.id === pBtn.dataset.admProd) : null); return; }
   const dBtn = e.target.closest('[data-adm-del]');
@@ -1310,7 +1405,6 @@ $('#admin-view').addEventListener('input', e => {
   if (name === 'email' && e.target.closest('#admin-login-form')) { loginEmail = value; return; }
   if (name === 'password' && e.target.closest('#admin-login-form')) { loginPassword = value; return; }
   if (id === 'ao-search') oSearch = value;
-  else if (id === 'ao-status') oStatus = value;
   else if (id === 'ao-from') oFrom = value;
   else if (id === 'ao-to') oTo = value;
   else return;
