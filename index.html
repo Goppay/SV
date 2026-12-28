@@ -299,6 +299,22 @@
   .img-pv-wrap .img-preview { display: block; margin-top: 0; }
   .img-pv-del { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border: 0; border-radius: 6px; background: rgba(15,23,42,0.82); color: #fff; font-size: 15px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .img-pv-del:hover { background: var(--danger); }
+  .spec-box { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 12px; margin-bottom: 14px; }
+  .spec-box-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .spec-rows { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+  .spec-row { display: flex; align-items: center; gap: 6px; }
+  .spec-row .input { height: 34px; font-size: 13px; padding: 0 9px; }
+  .spec-row .spec-lbl { width: 40%; flex: none; }
+  .spec-row .spec-val { flex: 1; min-width: 0; }
+  .spec-row .spec-rm { width: 32px; height: 34px; flex: none; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: #64748b; cursor: pointer; font-size: 15px; line-height: 1; }
+  .spec-row .spec-rm:hover { border-color: #fecdd3; background: var(--danger-soft); color: var(--danger); }
+  .pdp-specs { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .pdp-specs h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; }
+  .pdp-specs dl { margin: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); overflow: hidden; }
+  .pdp-specs .sr { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; font-size: 12px; border-bottom: 1px solid #e2e8f0; }
+  .pdp-specs .sr:last-child { border-bottom: 0; }
+  .pdp-specs dt { color: var(--muted); font-weight: 500; }
+  .pdp-specs dd { margin: 0; color: var(--ink); font-weight: 500; text-align: right; }
   @media (max-width: 860px) {
     .admin-sidebar { display: none; }
     .admin-mobile-tabs { display: flex; }
@@ -551,6 +567,36 @@ function getMergedCategories(customCats, prods) {
   return out;
 }
 
+const SPEC_PRESETS = {
+  phones: ['Brand', 'Model', 'Storage', 'RAM', 'Display', 'Battery', 'Camera', 'Network', 'SIM', 'Color', 'Warranty', 'Condition'],
+  wearables: ['Brand', 'Display', 'Compatibility', 'Battery life', 'Water resistance', 'Strap size', 'Color', 'Warranty'],
+  audio: ['Brand', 'Type', 'Connectivity', 'Battery life', 'Color', 'Warranty'],
+  'tech-accessories': ['Brand', 'Compatible with', 'Type / Connector', 'Power / Output', 'Color', 'Warranty'],
+  clothing: ['Brand', 'Size(s)', 'Material', 'Fit', 'Color', 'Care instructions'],
+  'shoes-bags': ['Brand', 'Size(s)', 'Material', 'Color', 'Style / Closure'],
+  'kitchen-dining': ['Brand', 'Capacity', 'Material', 'Power / Wattage', 'Color', 'Warranty'],
+  'home-living': ['Brand', 'Material', 'Dimensions', 'Color', 'Weight'],
+  'baby-kids': ['Brand', 'Age range', 'Material', 'Size', 'Color'],
+  'bath-body': ['Brand', 'Volume / Weight', 'Skin type', 'Key ingredients', 'Scent'],
+  'beauty-care': ['Brand', 'Volume / Weight', 'Skin / Hair type', 'Key ingredients', 'Scent']
+};
+function getSpecTemplate(cat) {
+  const s = slug(cat); if (!s) return [];
+  if (SPEC_PRESETS[s]) return SPEC_PRESETS[s];
+  if (/phone|mobile|handset/.test(s)) return SPEC_PRESETS.phones;
+  if (/laptop|tablet|computer|pc/.test(s)) return ['Brand', 'Model', 'Processor', 'RAM', 'Storage', 'Display', 'Battery', 'Color', 'Warranty', 'Condition'];
+  if (/watch|wearable|smartwatch/.test(s)) return SPEC_PRESETS.wearables;
+  if (/audio|speaker|headphone|earbud|earphone/.test(s)) return SPEC_PRESETS.audio;
+  if (/electronic|appliance|charger|cable|tv|accessory/.test(s)) return SPEC_PRESETS['tech-accessories'];
+  if (/shoe|sandal|sneaker|bag|footwear/.test(s)) return SPEC_PRESETS['shoes-bags'];
+  if (/cloth|shirt|dress|fashion|apparel|wear/.test(s)) return SPEC_PRESETS.clothing;
+  if (/kitchen|cook|kettle|blender|dining/.test(s)) return SPEC_PRESETS['kitchen-dining'];
+  if (/baby|kid|toddler|toy/.test(s)) return SPEC_PRESETS['baby-kids'];
+  if (/beauty|skin|hair|perfume|lotion|bath|body/.test(s)) return SPEC_PRESETS['beauty-care'];
+  if (/home|furniture|living|decor/.test(s)) return SPEC_PRESETS['home-living'];
+  return [];
+}
+
 function saveCart() { try { localStorage.setItem('akatiCart', JSON.stringify(cart)); } catch {} }
 function cartLines() {
   return Object.entries(cart).map(([id, qty]) => ({ p: products.find(x => x.id === id), qty })).filter(l => l.p && l.p.stock > 0);
@@ -598,7 +644,8 @@ function renderStorefront() {
 
   const q = searchQ.trim().toLowerCase();
   let list = visible.filter(p =>
-    (!q || p.name.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q)) &&
+    (!q || p.name.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q) ||
+      (p.specs || []).some(s => (s.label || '').toLowerCase().includes(q) || (s.value || '').toLowerCase().includes(q))) &&
     (!activeCat || slug(p.category) === activeCat)
   );
   if (sortMode === 'price-asc') list.sort((a, b) => Number(a.price) - Number(b.price));
@@ -654,6 +701,7 @@ function openProductModal(id) {
         <h2 style="font-size:24px;line-height:1.2">${esc(p.name)}</h2>
         <div class="pdp-price tabular">${money(p.price)}</div>
         ${p.description ? `<p class="pdp-desc">${esc(p.description)}</p>` : ''}
+        ${(p.specs || []).filter(s => s && s.label && s.value).length ? `<div class="pdp-specs"><h3>Specifications</h3><dl>${p.specs.filter(s => s && s.label && s.value).map(s => `<div class="sr"><dt>${esc(s.label)}</dt><dd class="tabular">${esc(s.value)}</dd></div>`).join('')}</dl></div>` : ''}
         <div style="margin-top:8px">
           <button type="button" class="btn btn-primary btn-block" data-add="${esc(p.id)}" data-close-after="pdp-backdrop" ${(!inStock || left === 0) ? 'disabled' : ''}>${!inStock ? 'Sold out' : left === 0 ? 'Max available in bag' : 'Add to bag'}</button>
         </div>
@@ -1053,19 +1101,48 @@ function openOrderDlg(o) {
   showBack('admin-dlg-backdrop');
 }
 
+function specRowHtml(label = '', value = '') {
+  return `<div class="spec-row"><input class="input spec-lbl" type="text" name="specLabel" placeholder="Field (e.g. Storage)" value="${esc(label)}"><input class="input spec-val" type="text" name="specValue" placeholder="Value (e.g. 256GB)" value="${esc(value)}"><button type="button" class="spec-rm" data-spec-rm aria-label="Remove specification">−</button></div>`;
+}
+
+function updateSpecHeader(cat) {
+  const hint = $('#adm-spec-hint'), tplBtn = $('#adm-spec-tpl');
+  const tpl = getSpecTemplate(cat);
+  if (hint) hint.textContent = tpl.length ? `Fill in the details for ${cat.trim() || 'this category'} (blank rows are skipped).` : 'Optional product details shown to shoppers (e.g. Size, Color, Warranty).';
+  if (tplBtn) {
+    const existing = new Set([...document.querySelectorAll('#adm-spec-rows [name="specLabel"]')].map(i => i.value.trim().toLowerCase()));
+    const missing = tpl.filter(l => !existing.has(l.toLowerCase()));
+    tplBtn.hidden = missing.length === 0;
+    tplBtn.textContent = `+ Load ${cat.trim() || 'template'} fields`;
+  }
+}
+
 function openProductDlg(p = null) {
   const item = p || { visible: true };
+  const initialSpecs = (item.specs || []).filter(s => s && (s.label || s.value)).length
+    ? item.specs.filter(s => s && (s.label || s.value))
+    : getSpecTemplate(item.category).map(label => ({ label, value: '' }));
   $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>${p ? 'Edit product' : 'Add product'}</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
     <form class="modal-body" id="adm-prod-form" data-id="${esc(p?.id || '')}">
       <div class="field"><label>Name</label><input class="input" name="name" required value="${esc(item.name || '')}"></div>
       <div class="two-col">
-        <div class="field"><label>Category</label><input class="input" name="category" list="cat-list" value="${esc(item.category || '')}"><datalist id="cat-list">${getMergedCategories(adminSettings.customCategories).map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist></div>
+        <div class="field"><label>Category</label><input class="input" name="category" id="adm-prod-cat" list="cat-list" value="${esc(item.category || '')}"><datalist id="cat-list">${getMergedCategories(adminSettings.customCategories).map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist></div>
         <div class="two-col">
           <div class="field"><label>Price (GH₵)</label><input class="input tabular" name="price" type="number" min="0" step="any" required value="${esc(item.price ?? '')}"></div>
           <div class="field"><label>Stock</label><input class="input tabular" name="stock" type="number" min="0" step="1" required value="${esc(item.stock ?? '')}"></div>
         </div>
       </div>
       <div class="field"><label>Description</label><textarea class="textarea" name="description">${esc(item.description || '')}</textarea></div>
+      <div class="spec-box">
+        <div class="spec-box-head">
+          <div><div style="font-size:12px;font-weight:600;color:var(--ink)">Specifications</div><div id="adm-spec-hint" style="font-size:11px;color:var(--muted)"></div></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="adm-spec-tpl" hidden style="height:28px;font-size:11px;padding:0 10px;border-color:#99f6e4;background:#f0fdfa;color:#115e59"></button>
+            <button type="button" class="btn btn-outline btn-sm" id="adm-spec-add" style="height:28px;font-size:11px;padding:0 10px">+ Add field</button>
+          </div>
+        </div>
+        <div class="spec-rows" id="adm-spec-rows">${initialSpecs.map(s => specRowHtml(s.label, s.value)).join('')}</div>
+      </div>
       <div class="field"><label>Image link</label><input class="input" name="image" value="${esc(item.image || '')}" placeholder="https://... or upload below"></div>
       <div class="field"><label>Upload image from device</label>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
@@ -1084,6 +1161,7 @@ function openProductDlg(p = null) {
         <button type="submit" class="btn btn-primary btn-sm">Save product</button>
       </div>
     </form>`;
+  updateSpecHeader(item.category || '');
   showBack('admin-dlg-backdrop');
 }
 
@@ -1166,6 +1244,24 @@ $('#admin-dlg').addEventListener('click', async e => {
     const cb = $('#adm-img-clear'); if (cb) cb.hidden = true;
     return;
   }
+  if (e.target.closest('#adm-spec-add')) {
+    const box = $('#adm-spec-rows'); if (box) box.insertAdjacentHTML('beforeend', specRowHtml('', ''));
+    return;
+  }
+  if (e.target.closest('#adm-spec-tpl')) {
+    const cat = $('#adm-prod-cat')?.value || '';
+    const existing = new Set([...document.querySelectorAll('#adm-spec-rows [name="specLabel"]')].map(i => i.value.trim().toLowerCase()));
+    const box = $('#adm-spec-rows');
+    getSpecTemplate(cat).forEach(lbl => { if (!existing.has(lbl.toLowerCase()) && box) box.insertAdjacentHTML('beforeend', specRowHtml(lbl, '')); });
+    updateSpecHeader(cat);
+    return;
+  }
+  const rmSpec = e.target.closest('[data-spec-rm]');
+  if (rmSpec) {
+    rmSpec.closest('.spec-row')?.remove();
+    updateSpecHeader($('#adm-prod-cat')?.value || '');
+    return;
+  }
   const ok = e.target.closest('[data-adm-del-ok]');
   if (ok) {
     await F.deleteDoc(F.doc(db, 'products', ok.dataset.admDelOk));
@@ -1188,6 +1284,20 @@ $('#admin-dlg').addEventListener('change', async e => {
 });
 
 $('#admin-dlg').addEventListener('input', e => {
+  if (e.target.id === 'adm-prod-cat') {
+    const cat = e.target.value;
+    const box = $('#adm-spec-rows');
+    if (box) {
+      const hasFilled = [...box.querySelectorAll('[name="specValue"]')].some(i => i.value.trim() !== '');
+      if (!hasFilled) box.innerHTML = getSpecTemplate(cat).map(l => specRowHtml(l, '')).join('');
+    }
+    updateSpecHeader(cat);
+    return;
+  }
+  if (e.target.name === 'specLabel') {
+    updateSpecHeader($('#adm-prod-cat')?.value || '');
+    return;
+  }
   if (e.target.name !== 'image') return;
   const val = e.target.value.trim();
   const pv = $('#adm-img-pv'), wrap = $('#adm-img-pv-wrap'), cb = $('#adm-img-clear');
@@ -1233,7 +1343,10 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'adm-prod-form') {
     e.preventDefault();
     const id = e.target.dataset.id, d = Object.fromEntries(new FormData(e.target));
-    const data = { name: d.name.trim(), category: d.category.trim(), price: Number(d.price), stock: Math.max(0, Math.round(Number(d.stock))), description: d.description.trim(), image: d.image.trim(), visible: 'visible' in d };
+    const specs = [...e.target.querySelectorAll('#adm-spec-rows .spec-row')]
+      .map(row => ({ label: row.querySelector('[name="specLabel"]').value.trim(), value: row.querySelector('[name="specValue"]').value.trim() }))
+      .filter(s => s.label && s.value);
+    const data = { name: d.name.trim(), category: d.category.trim(), price: Number(d.price), stock: Math.max(0, Math.round(Number(d.stock))), description: d.description.trim(), image: d.image.trim(), visible: 'visible' in d, specs };
     if (id) { await F.updateDoc(F.doc(db, 'products', id), data); Object.assign(adminProducts.find(x => x.id === id), data); adminFlash = 'Product updated.'; }
     else { const ref = await F.addDoc(F.collection(db, 'products'), data); adminProducts.push({ ...data, id: ref.id }); adminFlash = 'Product added.'; }
     products = [...adminProducts]; hideBack('admin-dlg-backdrop'); renderAdmin(); renderStorefront();
