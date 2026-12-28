@@ -596,7 +596,36 @@ let activeCat = '', searchQ = '', sortMode = 'default';
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
 let adminOrders = [], adminProducts = [], adminSettings = {}, adminErrors = [], adminFlash = '';
 let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null;
-let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false;
+let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false, dlgOrderStockDeducted = false;
+const isDeductStatus = s => s === 'Out for delivery' || s === 'Delivered';
+function stockNoteText(alreadyDeducted, targetStatus) {
+  if (alreadyDeducted) {
+    return isDeductStatus(targetStatus)
+      ? 'Stock has already been deducted for this order.'
+      : 'Saving this status will restore the deducted stock quantities.';
+  }
+  return isDeductStatus(targetStatus)
+    ? 'Saving this status will automatically deduct stock for this order.'
+    : 'Stock deducts automatically when status changes to Out for delivery.';
+}
+async function adjustProductStock(productId, delta) {
+  const ref = F.doc(db, 'products', productId);
+  const snap = await F.getDoc(ref);
+  if (!snap.exists()) return null;
+  const cur = Math.max(0, Math.round(Number(snap.data().stock || 0)));
+  const next = Math.max(0, cur + Math.round(delta));
+  const applied = next - cur;
+  if (applied !== 0) await F.updateDoc(ref, { stock: next });
+  return { applied, newStock: next };
+}
+function matchOrderProduct(item, list) {
+  if (item.productId) {
+    const byId = list.find(p => p.id === item.productId);
+    if (byId) return byId;
+  }
+  const key = String(item.name || '').trim().toLowerCase();
+  return key ? list.find(p => String(p.name || '').trim().toLowerCase() === key) : null;
+}
 let loginEmail = '', loginPassword = '', loginBusy = false;
 
 function getMergedCategories(customCats, prods) {
@@ -933,7 +962,7 @@ document.addEventListener('submit', async e => {
     await F.setDoc(ref, {
       createdAt: new Date().toISOString(),
       customer,
-      items: cartLines().map(l => ({ name: l.p.name, qty: l.qty, price: Number(l.p.price) })),
+      items: cartLines().map(l => ({ productId: l.p.id, name: l.p.name, qty: l.qty, price: Number(l.p.price) })),
       deliveryFee: feeNum(),
       status: 'Pending',
       paid: false
@@ -1192,12 +1221,15 @@ function updateDlgStatusUI() {
   if (wrap) wrap.innerHTML = dlgStatusHtml();
   const inp = $('#dlg-order-status-input');
   if (inp) inp.value = dlgOrderStatus;
+  const noteEl = $('#dlg-stock-note');
+  if (noteEl) noteEl.textContent = stockNoteText(dlgOrderStockDeducted, dlgOrderStatus);
 }
 
 function openOrderDlg(o) {
   const c = o.customer || {}, st = o.status || 'Pending', total = orderTotal(o);
   dlgOrderStatus = st;
   dlgOrderStatusOpen = false;
+  dlgOrderStockDeducted = Boolean(o.stockDeducted);
   const waMsg = encodeURIComponent(`Hello ${c.name || ''}, this is NEENA about order ${o.id} (${money(total)}): ${st}.`);
   $('#admin-dlg').innerHTML = `<div class="modal-head no-print"><div><h2>Order ${esc(o.id)}</h2><small style="color:var(--muted)">${readableDate(o.createdAt)}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
     <form class="modal-body" id="adm-order-form" data-id="${esc(o.id)}">
@@ -1215,6 +1247,7 @@ function openOrderDlg(o) {
         <div class="field"><label>Status</label><input type="hidden" name="status" id="dlg-order-status-input" value="${esc(st)}"><div class="status-pop-wrap" id="dlg-status-wrap">${dlgStatusHtml()}</div></div>
         <div class="field" style="display:flex;align-items:flex-end;padding-bottom:8px"><label style="display:flex;align-items:center;gap:8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="paid" ${o.paid ? 'checked' : ''}> Cash collected</label></div>
       </div>
+      <p id="dlg-stock-note" class="no-print" style="font-size:12px;color:var(--muted);margin:-6px 0 12px">${esc(stockNoteText(dlgOrderStockDeducted, st))}</p>
       <div class="field no-print"><label>Private note</label><textarea class="textarea" name="note">${esc(o.note || '')}</textarea></div>
       <div class="no-print" style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
         <button type="button" class="btn btn-outline btn-sm" style="margin-right:auto" onclick="window.print()">Print slip</button>
@@ -1475,10 +1508,78 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'adm-order-form') {
     e.preventDefault();
     const id = e.target.dataset.id, d = Object.fromEntries(new FormData(e.target));
-    const upd = { status: d.status, paid: 'paid' in d, note: d.note || '' };
-    await F.updateDoc(F.doc(db, 'orders', id), upd);
-    Object.assign(adminOrders.find(x => x.id === id), upd);
-    hideBack('admin-dlg-backdrop'); adminFlash = 'Order updated.'; renderAdmin();
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      const current = adminOrders.find(x => x.id === id);
+      const wasDeducted = Boolean(current?.stockDeducted);
+      const shouldDeduct = isDeductStatus(d.status);
+      const upd = { status: d.status, paid: 'paid' in d, note: d.note || '' };
+      const updatedStocks = {};
+      let stockNote = '';
+
+      if (current && !wasDeducted && shouldDeduct) {
+        const qtyMap = new Map();
+        (current.items || []).forEach(it => {
+          const qty = Math.max(0, Math.round(Number(it.qty || 0)));
+          if (!qty) return;
+          const p = matchOrderProduct(it, adminProducts);
+          if (!p) return;
+          qtyMap.set(p.id, (qtyMap.get(p.id) || 0) + qty);
+        });
+        const log = [];
+        for (const [productId, qty] of qtyMap.entries()) {
+          const res = await adjustProductStock(productId, -qty);
+          if (!res) continue;
+          updatedStocks[productId] = res.newStock;
+          if (res.applied < 0) log.push({ productId, qty: Math.abs(res.applied) });
+        }
+        upd.stockDeducted = true;
+        upd.stockDeductedLog = log;
+        if (log.length) stockNote = ` Stock reduced for ${log.length} ${log.length === 1 ? 'product' : 'products'}.`;
+      } else if (current && wasDeducted && !shouldDeduct) {
+        const restoreMap = new Map();
+        if (Array.isArray(current.stockDeductedLog) && current.stockDeductedLog.length) {
+          current.stockDeductedLog.forEach(en => {
+            const qty = Math.max(0, Math.round(Number(en.qty || 0)));
+            if (qty && en.productId) restoreMap.set(en.productId, (restoreMap.get(en.productId) || 0) + qty);
+          });
+        } else {
+          (current.items || []).forEach(it => {
+            const qty = Math.max(0, Math.round(Number(it.qty || 0)));
+            if (!qty) return;
+            const p = matchOrderProduct(it, adminProducts);
+            if (!p) return;
+            restoreMap.set(p.id, (restoreMap.get(p.id) || 0) + qty);
+          });
+        }
+        let restored = 0;
+        for (const [productId, qty] of restoreMap.entries()) {
+          const res = await adjustProductStock(productId, qty);
+          if (!res) continue;
+          updatedStocks[productId] = res.newStock;
+          if (res.applied > 0) restored += 1;
+        }
+        upd.stockDeducted = false;
+        upd.stockDeductedLog = [];
+        if (restored) stockNote = ` Stock restored for ${restored} ${restored === 1 ? 'product' : 'products'}.`;
+      }
+
+      await F.updateDoc(F.doc(db, 'orders', id), upd);
+      if (current) Object.assign(current, upd);
+      const changedIds = Object.keys(updatedStocks);
+      if (changedIds.length) {
+        adminProducts.forEach(p => { if (p.id in updatedStocks) p.stock = updatedStocks[p.id]; });
+        products.forEach(p => { if (p.id in updatedStocks) p.stock = updatedStocks[p.id]; });
+        renderStorefront();
+      }
+      hideBack('admin-dlg-backdrop');
+      adminFlash = `Order updated.${stockNote}`;
+      renderAdmin();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save order'; }
+      toast('Not saved. ' + (err.message || 'Check your connection.'));
+    }
   }
   if (e.target.id === 'adm-prod-form') {
     e.preventDefault();
