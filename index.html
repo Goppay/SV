@@ -537,6 +537,7 @@ const app = A.initializeApp({
   appId: "1:837905372824:web:9ae81abd1cf1f90a28a2ed"
 });
 const auth = U.getAuth(app), db = F.getFirestore(app);
+U.setPersistence(auth, U.browserLocalPersistence).catch(() => {});
 
 const CATEGORIES = [
   { slug: 'phones', name: 'Phones', glyph: '📱' },
@@ -588,7 +589,7 @@ let settings = { deliveryFee: 30 };
 let cart = {};
 try { cart = JSON.parse(localStorage.getItem('akatiCart')) || {}; } catch {}
 let activeCat = '', searchQ = '', sortMode = 'default';
-let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false;
+let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
 let adminOrders = [], adminProducts = [], adminSettings = {}, adminErrors = [], adminFlash = '';
 let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null;
 let loginEmail = '', loginPassword = '', loginBusy = false;
@@ -1021,6 +1022,10 @@ function updateStatusFilterUI() {
 
 function renderAdmin(loginErr = '') {
   const root = $('#admin-view');
+  if (!authReady) {
+    root.innerHTML = `<div class="admin-login-wrap"><div style="font-size:14px;color:var(--muted)">Checking session…</div></div>`;
+    return;
+  }
   if (!isAdmin) {
     root.innerHTML = `<div class="admin-login-wrap"><div class="admin-login-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"><span class="wordmark"><svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-l" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-l)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-l)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span><span style="font-size:12px;color:var(--muted)">Admin sign-in</span></div>
@@ -1283,7 +1288,7 @@ $('#admin-view').addEventListener('click', async e => {
   }
   const t = e.target.closest('[data-adm-tab]'); if (t) { adminTab = t.dataset.admTab; adminFlash = ''; adminMenuOpen = false; oStatusOpen = false; renderAdmin(); return; }
   if (e.target.closest('[data-adm-refresh]')) { await loadAdminData(); return; }
-  if (e.target.closest('[data-adm-signout]')) { adminMenuOpen = false; oStatusOpen = false; await U.signOut(auth); return; }
+  if (e.target.closest('[data-adm-signout]')) { adminMenuOpen = false; oStatusOpen = false; verifiedUid = null; isAdmin = false; adminUser = null; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-adm-order]'); if (oBtn) { const o = adminOrders.find(x => x.id === oBtn.dataset.admOrder); if (o) openOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-adm-prod]'); if (pBtn) { openProductDlg(pBtn.dataset.admProd ? adminProducts.find(x => x.id === pBtn.dataset.admProd) : null); return; }
   const dBtn = e.target.closest('[data-adm-del]');
@@ -1477,31 +1482,64 @@ function syncRoute() {
   clearInterval(adminTimer);
   if (adm) {
     renderAdmin();
-    if (isAdmin) adminTimer = setInterval(() => {
-      if (isAdmin && $('#admin-dlg-backdrop').hidden && ['Overview', 'Orders'].includes(adminTab)) loadAdminData();
-    }, 60000);
+    if (isAdmin) {
+      if (!adminOrders.length && !adminProducts.length) loadAdminData();
+      adminTimer = setInterval(() => {
+        if (isAdmin && $('#admin-dlg-backdrop').hidden && ['Overview', 'Orders'].includes(adminTab)) loadAdminData();
+      }, 60000);
+    }
   }
 }
 window.addEventListener('hashchange', syncRoute);
 
 U.onAuthStateChanged(auth, async u => {
-  isAdmin = false; adminUser = null;
-  if (u) {
-    try { isAdmin = (await F.getDoc(F.doc(db, 'admins', u.uid))).exists(); } catch {}
-    if (!isAdmin) {
-      loginBusy = false;
-      const msg = 'This account is not an admin. Its user ID is ' + u.uid;
-      await U.signOut(auth);
-      if (location.hash.toLowerCase() === '#admin') renderAdmin(msg);
-      return;
-    }
-    loginBusy = false; loginPassword = '';
-    adminUser = u;
-    if (location.hash.toLowerCase() === '#admin') await loadAdminData();
-  } else {
-    loginBusy = false;
+  if (!u) {
+    isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false; authReady = true;
+    if (location.hash.toLowerCase() === '#admin') renderAdmin();
+    return;
   }
-  if (location.hash.toLowerCase() === '#admin') renderAdmin();
+  const alreadyVerified = verifiedUid === u.uid && isAdmin;
+  if (alreadyVerified) {
+    // Keep the signed-in admin dashboard open on wake-up / token refresh
+    adminUser = u; authReady = true; loginBusy = false;
+    try {
+      const snap = await F.getDoc(F.doc(db, 'admins', u.uid));
+      if (!snap.exists()) {
+        isAdmin = false; adminUser = null; verifiedUid = null;
+        const msg = 'This account is not an admin. Its user ID is ' + u.uid;
+        await U.signOut(auth);
+        if (location.hash.toLowerCase() === '#admin') renderAdmin(msg);
+      }
+    } catch {
+      // Transient wake-up/network error: keep verified session intact
+    }
+    return;
+  }
+  let docSnap = null;
+  try {
+    docSnap = await F.getDoc(F.doc(db, 'admins', u.uid));
+  } catch {
+    // Network/connection hiccup — do NOT sign out the admin
+    authReady = true; loginBusy = false;
+    if (location.hash.toLowerCase() === '#admin') renderAdmin('Could not verify admin access. Check your connection and try again.');
+    return;
+  }
+  if (!docSnap.exists()) {
+    isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false; authReady = true;
+    const msg = 'This account is not an admin. Its user ID is ' + u.uid;
+    await U.signOut(auth);
+    if (location.hash.toLowerCase() === '#admin') renderAdmin(msg);
+    return;
+  }
+  isAdmin = true; adminUser = u; verifiedUid = u.uid; loginBusy = false; loginPassword = ''; authReady = true;
+  if (location.hash.toLowerCase() === '#admin') {
+    renderAdmin();
+    clearInterval(adminTimer);
+    adminTimer = setInterval(() => {
+      if (isAdmin && $('#admin-dlg-backdrop').hidden && ['Overview', 'Orders'].includes(adminTab)) loadAdminData();
+    }, 60000);
+    await loadAdminData();
+  }
 });
 
 renderStorefront();
