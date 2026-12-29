@@ -320,7 +320,9 @@
   .admin-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
   .admin-bar .input { max-width: 260px; }
   .admin-bar .select { width: auto; }
-  .img-preview { max-width: 120px; max-height: 120px; border-radius: 6px; border: 1px solid var(--border); display: block; margin-top: 8px; }
+  .img-preview { max-width: 280px; max-height: 220px; width: 100%; object-fit: contain; background: #fff; padding: 4px; border-radius: 6px; border: 1px solid var(--border); display: block; margin-top: 8px; }
+  .prod-thumb-btn { border: 0; padding: 0; background: none; cursor: pointer; display: inline-flex; border-radius: 6px; transition: transform .15s, box-shadow .15s; }
+  .prod-thumb-btn:hover { transform: scale(1.04); box-shadow: 0 2px 8px rgba(15,23,42,0.14); }
   .panel { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; max-width: 540px; margin-bottom: 16px; }
   .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
@@ -664,7 +666,7 @@ const listCol = async c => (await F.getDocs(F.collection(db, c))).docs.map(d => 
 const validImg = u => {
   const clean = String(u || '').trim();
   if (!clean) return false;
-  return /^https?:\/\//i.test(clean) || /^\/(?!\/)/.test(clean) || /^data:image\/[a-z0-9.+-]+;base64,/i.test(clean);
+  return /^https?:\/\//i.test(clean) || /^\/(?!\/)/.test(clean) || /^data:image\/[a-z0-9.+-]+[;,]/i.test(clean);
 };
 function defaultCommRate() {
   const raw = (isAdmin ? adminSettings.defaultCommissionRate : settings.defaultCommissionRate) ?? settings.defaultCommissionRate ?? adminSettings.defaultCommissionRate;
@@ -672,13 +674,15 @@ function defaultCommRate() {
   const num = Number(raw);
   return isFinite(num) ? Math.max(0, Math.min(100, Math.round(num * 100) / 100)) : DEFAULT_COMMISSION;
 }
-function prodThumbHtml(p, size = 40) {
+function prodThumbHtml(p, size = 40, clickable = false) {
   const box = `width:${size}px;height:${size}px;flex-shrink:0;border-radius:6px;border:1px solid var(--border);background:#f1f5f9;overflow:hidden;display:inline-flex;align-items:center;justify-content:center`;
-  if (p && validImg(p.image)) {
-    return `<span style="${box}"><img src="${esc(String(p.image).trim())}" alt="${esc(p.name || '')}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover"></span>`;
+  const inner = (p && validImg(p.image))
+    ? `<span style="${box}"><img src="${esc(String(p.image).trim())}" alt="${esc(p.name || '')}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover"></span>`
+    : `<span style="${box};font-size:${Math.max(11, Math.round(size * 0.36))}px;font-weight:700;color:#94a3b8">${esc(((p && p.name) || 'N').trim()[0] || 'N').toUpperCase()}</span>`;
+  if (clickable && p && p.id) {
+    return `<button type="button" class="prod-thumb-btn" data-view-prod-img="${esc(p.id)}" title="View product image">${inner}</button>`;
   }
-  const ch = esc(((p && p.name) || 'N').trim()[0] || 'N').toUpperCase();
-  return `<span style="${box};font-size:${Math.max(11, Math.round(size * 0.36))}px;font-weight:700;color:#94a3b8">${ch}</span>`;
+  return inner;
 }
 
 let toastTimer;
@@ -1485,9 +1489,40 @@ async function resolveActiveSeller(uid) {
   return s.active ? s : null;
 }
 
+let sellerUnsubs = [];
+function stopSellerListeners() {
+  sellerUnsubs.forEach(fn => { try { fn(); } catch {} });
+  sellerUnsubs = [];
+}
+function startSellerListeners(sellerId) {
+  stopSellerListeners();
+  if (!sellerId) return;
+  sellerUnsubs.push(
+    F.onSnapshot(F.doc(db, 'sellers', sellerId), snap => {
+      if (snap.exists()) {
+        const fresh = { ...snap.data(), id: snap.id };
+        if (fresh.active) { activeSeller = fresh; renderSeller(); }
+      }
+    }, () => {}),
+    F.onSnapshot(F.doc(db, 'settings', 'shop'), snap => {
+      if (snap.exists()) { settings = { ...settings, ...snap.data() }; if (activeSeller) renderSeller(); }
+    }, () => {}),
+    F.onSnapshot(F.query(F.collection(db, 'products'), F.where('sellerId', '==', sellerId)), snap => {
+      sellerProducts = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      if (activeSeller) renderSeller();
+    }, () => {})
+  );
+}
+
 async function loadSellerData(s) {
   sellerErrs = [];
   await Promise.all([
+    F.getDoc(F.doc(db, 'sellers', s.id)).then(sn => {
+      if (sn.exists()) {
+        const fresh = { ...sn.data(), id: sn.id };
+        if (fresh.active) activeSeller = fresh;
+      }
+    }).catch(() => {}),
     F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id))).then(snap => {
       sellerProducts = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     }).catch(() => sellerErrs.push('Could not load your products.')),
@@ -1510,7 +1545,7 @@ function sellerOrderMetrics(o, s) {
   const bd = orderSellerBreakdown(o)[s.id];
   const qty = items.reduce((sum, i) => sum + Number(i.qty || 0), 0);
   const fbGross = items.reduce((sum, i) => sum + Number(i.qty || 0) * Number(i.price || 0), 0);
-  const split = calcCommission(fbGross, s.commissionRate ?? DEFAULT_COMMISSION);
+  const split = calcCommission(fbGross, s.commissionRate ?? defaultCommRate());
   const delEntry = (o.deliveryBreakdown || []).find(en => en.sourceId === s.id);
   return {
     items, qty,
@@ -1629,7 +1664,7 @@ function renderAdmin(loginErr = '') {
       </tbody></table></div>` : ''}
     <h2 style="font-size:16px;margin-bottom:10px">Needs action</h2>${ordersTableHtml(pending, 'No pending orders waiting for confirmation.')}
     <h2 style="font-size:16px;margin:24px 0 10px">Restock alerts</h2>
-    ${lowItems.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th></tr></thead><tbody>${lowItems.map(p => `<tr><td><div style="display:flex;align-items:center;gap:10px">${prodThumbHtml(p, 34)}<span>${esc(p.name)}</span></div></td><td class="num tabular" style="font-weight:600;color:${p.stock == 0 ? 'var(--danger)' : 'var(--warn)'}">${esc(p.stock)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock levels look healthy.</p></div>`}`;
+    ${lowItems.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th></tr></thead><tbody>${lowItems.map(p => `<tr><td><div style="display:flex;align-items:center;gap:10px">${prodThumbHtml(p, 44, true)}<span>${esc(p.name)}</span></div></td><td class="num tabular" style="font-weight:600;color:${p.stock == 0 ? 'var(--danger)' : 'var(--warn)'}">${esc(p.stock)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock levels look healthy.</p></div>`}`;
   } else if (adminTab === 'Orders') {
     body = `<div class="admin-bar">
       <input class="input" id="ao-search" type="search" placeholder="Order, name, phone, town…" value="${esc(oSearch)}">
@@ -1663,7 +1698,7 @@ function renderAdmin(loginErr = '') {
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:180px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Approved · Hidden' : 'Approved · Shown'}</span>`;
         return `<tr${ap === 'pending' ? ' style="background:#fffbeb4d"' : ''}>
-          <td><div style="display:flex;align-items:center;gap:10px;min-width:170px">${prodThumbHtml(p, 40)}<strong>${esc(p.name)}</strong></div></td>
+          <td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<strong>${esc(p.name)}</strong></div></td>
           <td>${isSP ? `<span class="badge badge-teal">${esc(p.sellerUsername || 'Seller')}</span>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">Stock by ${esc(p.lastStockBy)}${p.lastStockDelta !== undefined ? ` (${p.lastStockDelta >= 0 ? '+' : ''}${p.lastStockDelta})` : ''}</div>` : ''}` : `<span style="font-size:12px;color:var(--muted)">Admin</span>`}</td>
           <td>${esc(p.category || '—')}</td>
           <td class="num tabular" style="white-space:nowrap">${money(p.price)}</td>
@@ -1800,7 +1835,7 @@ function renderAdmin(loginErr = '') {
       <div class="field"><label>Low stock warning at</label><input class="input tabular" name="lowStock" type="number" step="1" value="${esc(adminSettings.lowStock ?? '')}"></div></div>
       <div class="two-col"><div class="field"><label>Support phone</label><input class="input" name="supportPhone" type="tel" value="${esc(adminSettings.supportPhone ?? '')}"></div>
       <div class="field"><label>Support email</label><input class="input" name="supportEmail" type="email" value="${esc(adminSettings.supportEmail ?? '')}"></div></div>
-      <div class="field"><label>Default admin share on seller sales (%)</label><input class="input tabular" name="defaultCommissionRate" type="number" min="0" max="100" step="any" value="${esc(defaultCommRate())}"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Used as the default percentage when creating new sellers (you can also update sellers in bulk under Sellers).</small></div>
+      <div class="field"><label>Default admin share on seller sales (%)</label><input class="input tabular" id="adm-set-comm-inp" name="defaultCommissionRate" type="number" min="0" max="100" step="any" value="${esc(defaultCommRate())}"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Used as the default percentage when creating new sellers.</small>${adminSellers.length ? `<label style="display:flex;align-items:flex-start;gap:8px;margin-top:8px;font-size:12px;font-weight:400;color:var(--ink-2);cursor:pointer"><input type="checkbox" id="adm-set-apply-all" name="applyShareToAll" style="margin-top:2px"><span>Also apply this percentage to all <strong>${adminSellers.length}</strong> existing seller${adminSellers.length === 1 ? '' : 's'} &amp; their products when saving</span></label>` : ''}</div>
       <div class="field"><label>Shop notice (shown in announcement bar)</label><input class="input" name="notice" type="text" value="${esc(adminSettings.notice ?? '')}"></div>
       <button type="submit" class="btn btn-primary">Save settings</button></form>
       <div class="panel"><h2 style="font-size:16px;margin-bottom:6px">Categories</h2>
@@ -2003,8 +2038,8 @@ function openProductDlg(p = null, sellerCtx = null) {
           <input type="file" accept="image/*" id="adm-img-upload">
           <button type="button" class="btn btn-danger-outline btn-sm" id="adm-img-clear" ${item.image ? '' : 'hidden'}>Delete image</button>
         </div>
-        <div class="img-pv-wrap" id="adm-img-pv-wrap" ${item.image ? '' : 'hidden'}>
-          <img ${item.image ? `src="${esc(item.image)}"` : ''} class="img-preview" id="adm-img-pv" alt="Preview">
+        <div class="img-pv-wrap" id="adm-img-pv-wrap" ${validImg(item.image) ? '' : 'hidden'}>
+          <img ${validImg(item.image) ? `src="${esc(String(item.image).trim())}"` : ''} referrerpolicy="no-referrer" class="img-preview" id="adm-img-pv" alt="Preview">
           <button type="button" class="img-pv-del" id="adm-img-clear-x" aria-label="Delete product image" title="Delete image">×</button>
         </div>
       </div>
@@ -2138,15 +2173,38 @@ function downloadText(name, text) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+function openImgPreviewDlg(p, mode = 'admin') {
+  if (!p) return;
+  const src = String(p.image || '').trim();
+  const hasImg = validImg(src);
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>${esc(p.name)}</h2><small style="color:var(--muted)">${esc(p.category || 'Uncategorized')} · ${money(p.price)}${p.sellerUsername ? ` · Seller: ${esc(p.sellerUsername)}` : ''}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <div class="modal-body" style="background:#f8fafc;text-align:center">
+      ${hasImg ? `<img src="${esc(src)}" alt="${esc(p.name)}" referrerpolicy="no-referrer" style="max-width:100%;max-height:58vh;object-fit:contain;border-radius:6px;border:1px solid var(--border);background:#fff;margin:0 auto;display:block">` : `<div style="padding:36px 12px;color:var(--muted);font-size:13px">No product image added yet. Edit this product to add a photo.</div>`}
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" style="margin-right:auto" data-edit-from-pv="${esc(p.id)}" data-mode="${esc(mode)}">Edit product</button>
+        <button type="button" class="btn btn-primary btn-sm" data-close="admin-dlg-backdrop">Close</button>
+      </div>
+    </div>`;
+  showBack('admin-dlg-backdrop');
+}
+
 function shrinkFile(file) {
   return new Promise((res, rej) => {
     const img = new Image(), r = new FileReader();
     r.onload = () => {
       img.onload = () => {
-        const k = Math.min(1, 800 / Math.max(img.width, img.height));
-        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
-        const ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
-        ctx.drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.82));
+        const enc = (maxDim, q) => {
+          const k = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+          const ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q);
+        };
+        try {
+          let u = enc(800, 0.82);
+          if (u.length > 650000) u = enc(640, 0.72);
+          if (u.length > 650000) u = enc(480, 0.65);
+          res(u);
+        } catch (err) { rej(err); }
       };
       img.onerror = rej; img.src = r.result;
     };
@@ -2155,6 +2213,8 @@ function shrinkFile(file) {
 }
 
 $('#admin-view').addEventListener('click', async e => {
+  const pvBtn = e.target.closest('[data-view-prod-img]');
+  if (pvBtn) { const p = adminProducts.find(x => x.id === pvBtn.dataset.viewProdImg); if (p) openImgPreviewDlg(p, 'admin'); return; }
   if (e.target.closest('[data-adm-menu-open]')) { adminMenuOpen = true; renderAdmin(); return; }
   if (e.target.closest('[data-adm-menu-close]')) { adminMenuOpen = false; renderAdmin(); return; }
   if (e.target.closest('#ao-status-btn')) { oStatusOpen = !oStatusOpen; updateStatusFilterUI(); return; }
@@ -2287,6 +2347,14 @@ $('#admin-view').addEventListener('click', async e => {
 });
 
 $('#admin-dlg').addEventListener('click', async e => {
+  const edPv = e.target.closest('[data-edit-from-pv]');
+  if (edPv) {
+    const isSelMode = edPv.dataset.mode === 'seller';
+    const pool = isSelMode ? sellerProducts : adminProducts;
+    const p = pool.find(x => x.id === edPv.dataset.editFromPv);
+    if (p) openProductDlg(p, isSelMode ? activeSeller : null);
+    return;
+  }
   if (e.target.closest('#dlg-status-btn')) { dlgOrderStatusOpen = !dlgOrderStatusOpen; updateDlgStatusUI(); return; }
   const dStOpt = e.target.closest('[data-dlg-status-opt]');
   if (dStOpt) {
@@ -2463,6 +2531,7 @@ $('#admin-dlg').addEventListener('input', e => {
 
 $('#admin-view').addEventListener('input', e => {
   const { id, name, value } = e.target;
+  if (id === 'adm-set-comm-inp') { const cb = $('#adm-set-apply-all'); if (cb) cb.checked = true; return; }
   if (name === 'email' && e.target.closest('#admin-login-form')) { loginEmail = value; return; }
   if (name === 'password' && e.target.closest('#admin-login-form')) { loginPassword = value; return; }
   if (name === 'subject' && e.target.closest('#adm-reply-form')) { adminReplySubject = value; return; }
@@ -2730,9 +2799,11 @@ document.addEventListener('submit', async e => {
         if (username !== s.username || rate !== s.commissionRate || delChanged) {
           const pSnap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)));
           if (!pSnap.empty) {
-            const batch = F.writeBatch(db);
-            pSnap.docs.forEach(pd => batch.update(pd.ref, { sellerUsername: username, commissionRate: rate, sellerDeliveryFee: deliveryFee === null ? F.deleteField() : deliveryFee }));
-            await batch.commit().catch(() => {});
+            for (let i = 0; i < pSnap.docs.length; i += 450) {
+              const batch = F.writeBatch(db);
+              pSnap.docs.slice(i, i + 450).forEach(pd => batch.update(pd.ref, { sellerUsername: username, commissionRate: rate, sellerDeliveryFee: deliveryFee === null ? F.deleteField() : deliveryFee }));
+              await batch.commit();
+            }
           }
           adminProducts.forEach(p => { if (p.sellerId === s.id) { p.sellerUsername = username; p.commissionRate = rate; p.sellerDeliveryFee = deliveryFee; } });
           products = [...adminProducts]; renderStorefront();
@@ -2845,9 +2916,11 @@ document.addEventListener('submit', async e => {
       s.commissionRate = rate; s.updatedAt = now;
       const pSnap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)));
       if (!pSnap.empty) {
-        const batch = F.writeBatch(db);
-        pSnap.docs.forEach(pd => batch.update(pd.ref, { commissionRate: rate }));
-        await batch.commit().catch(() => {});
+        for (let i = 0; i < pSnap.docs.length; i += 450) {
+          const batch = F.writeBatch(db);
+          pSnap.docs.slice(i, i + 450).forEach(pd => batch.update(pd.ref, { commissionRate: rate }));
+          await batch.commit();
+        }
       }
       adminProducts.forEach(p => { if (p.sellerId === s.id) p.commissionRate = rate; });
       products = [...adminProducts];
@@ -2869,9 +2942,11 @@ document.addEventListener('submit', async e => {
         s.commissionRate = rate; s.updatedAt = now;
         const pSnap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)));
         if (!pSnap.empty) {
-          const batch = F.writeBatch(db);
-          pSnap.docs.forEach(pd => batch.update(pd.ref, { commissionRate: rate }));
-          await batch.commit().catch(() => {});
+          for (let i = 0; i < pSnap.docs.length; i += 450) {
+            const batch = F.writeBatch(db);
+            pSnap.docs.slice(i, i + 450).forEach(pd => batch.update(pd.ref, { commissionRate: rate }));
+            await batch.commit();
+          }
         }
       }
       adminProducts.forEach(p => { if (p.sellerId) p.commissionRate = rate; });
@@ -2884,12 +2959,39 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'adm-settings-form') {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
+    const applyAll = 'applyShareToAll' in d;
+    delete d.applyShareToAll;
     const rawRate = String(d.defaultCommissionRate ?? '').trim();
     const normRate = rawRate !== '' && isFinite(Number(rawRate)) ? Math.max(0, Math.min(100, Math.round(Number(rawRate) * 100) / 100)) : defaultCommRate();
     const merged = { ...d, defaultCommissionRate: normRate, customCategories: adminSettings.customCategories || [] };
-    await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
-    adminSettings = merged; settings = { ...settings, ...merged };
-    adminFlash = 'Settings saved.'; renderAdmin(); applySettingsToStore();
+    try {
+      await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
+      adminSettings = merged; settings = { ...settings, ...merged };
+      if (applyAll && adminSellers.length) {
+        const now = new Date().toISOString();
+        for (const s of adminSellers) {
+          await F.updateDoc(F.doc(db, 'sellers', s.id), { commissionRate: normRate, updatedAt: now });
+          s.commissionRate = normRate; s.updatedAt = now;
+          const pSnap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)));
+          if (!pSnap.empty) {
+            for (let i = 0; i < pSnap.docs.length; i += 450) {
+              const batch = F.writeBatch(db);
+              pSnap.docs.slice(i, i + 450).forEach(pd => batch.update(pd.ref, { commissionRate: normRate }));
+              await batch.commit();
+            }
+          }
+        }
+        adminProducts.forEach(p => { if (p.sellerId) p.commissionRate = normRate; });
+        products = [...adminProducts];
+        adminFlash = `Settings saved and ${normRate}% share applied to ${adminSellers.length} seller${adminSellers.length === 1 ? '' : 's'}.`;
+      } else {
+        adminFlash = 'Settings saved.';
+      }
+      renderAdmin(); applySettingsToStore();
+    } catch (err) {
+      adminErrors = ['Could not save settings: ' + (err?.message || 'Check your Firestore rules.')];
+      renderAdmin();
+    }
   }
   if (e.target.id === 'adm-cat-form') {
     e.preventDefault();
@@ -2926,6 +3028,7 @@ document.addEventListener('submit', async e => {
       const resolved = await resolveActiveSeller(cred.user.uid);
       if (!resolved) { await U.signOut(auth).catch(() => {}); throw new Error('This account is not an active seller account.'); }
       activeSeller = resolved; verifiedSellerId = resolved.id; sLoginPass = ''; sLoginBusy = false;
+      startSellerListeners(resolved.id);
       renderSeller(); await loadSellerData(resolved);
     } catch (err) {
       sLoginBusy = false;
@@ -3022,7 +3125,7 @@ function renderSeller(loginErr = '') {
     </div>
     <div class="two-col">
       <div><h2 style="font-size:15px;margin-bottom:8px">Recent orders</h2>${sellerOrders.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Your net</th><th>Status</th><th class="num">Action</th></tr></thead><tbody>${sellerOrders.slice(0, 6).map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}</td><td>${esc(o.customer?.name || '—')}</td><td class="num tabular" style="color:#0f766e;font-weight:600">${money(m.sellerNet)}</td><td style="font-size:12px">${esc(o.status)}</td><td class="num"><button type="button" class="btn btn-outline btn-sm" data-sel-order="${esc(o.id)}">Open</button></td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>No customer orders yet.</p></div>`}</div>
-      <div><h2 style="font-size:15px;margin-bottom:8px">Restock alerts (${lowProds.length})</h2>${lowProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th><th class="num">Action</th></tr></thead><tbody>${lowProds.slice(0, 6).map(p => `<tr><td><div style="display:flex;align-items:center;gap:10px">${prodThumbHtml(p, 34)}<span>${esc(p.name)}</span></div></td><td class="num tabular" style="color:var(--danger);font-weight:700">${esc(p.stock)}</td><td class="num"><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}">+ Stock</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>All your products have healthy stock.</p></div>`}</div>
+      <div><h2 style="font-size:15px;margin-bottom:8px">Restock alerts (${lowProds.length})</h2>${lowProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th><th class="num">Action</th></tr></thead><tbody>${lowProds.slice(0, 6).map(p => `<tr><td><div style="display:flex;align-items:center;gap:10px">${prodThumbHtml(p, 44, true)}<span>${esc(p.name)}</span></div></td><td class="num tabular" style="color:var(--danger);font-weight:700">${esc(p.stock)}</td><td class="num"><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}">+ Stock</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>All your products have healthy stock.</p></div>`}</div>
     </div>`;
   } else if (sellerTab === 'Orders') {
     body = `<div class="admin-bar">
@@ -3042,7 +3145,7 @@ function renderSeller(loginErr = '') {
     </div>
     ${fProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Delivery</th><th class="num">Admin (${rate}%)</th><th class="num">You get</th><th class="num">Stock</th><th>Shop status</th><th class="num">Actions</th></tr></thead><tbody>
       ${fProds.map(p => {
-        const sp = calcCommission(p.price, p.commissionRate ?? rate);
+        const sp = calcCommission(p.price, rate);
         const eff = effectiveProductFee({ ...p, sellerDeliveryFee: p.sellerDeliveryFee !== undefined ? p.sellerDeliveryFee : s.deliveryFee ?? null }, feeNum());
         const ap = prodApprovalStatus(p);
         const stHtml = ap === 'pending'
@@ -3050,7 +3153,7 @@ function renderSeller(loginErr = '') {
           : ap === 'rejected'
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:170px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Hidden by you' : 'Approved · Shown'}</span>`;
-        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:170px">${prodThumbHtml(p, 40)}<div><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
+        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
   } else if (sellerTab === 'Messages') {
@@ -3130,7 +3233,7 @@ function openSellerOrderDlg(o) {
           return `<tr><td><div style="display:flex;align-items:center;gap:10px">${mp ? prodThumbHtml(mp, 32) : ''}<span>${esc(i.name)}</span></div></td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`;
         }).join('')}
         ${m.sellerDeliveryFee !== undefined ? `<tr><td colspan="2" style="color:var(--muted);font-size:12px">Your delivery fee charged</td><td class="num tabular" style="font-size:12px">${Number(m.sellerDeliveryFee) === 0 ? 'Free' : money(m.sellerDeliveryFee)}</td></tr>` : ''}
-        <tr><td colspan="2" style="color:var(--muted);font-size:12px">Admin share (${s.commissionRate ?? DEFAULT_COMMISSION}%)</td><td class="num tabular" style="font-size:12px;color:#b45309">− ${money(m.adminShare)}</td></tr>
+        <tr><td colspan="2" style="color:var(--muted);font-size:12px">Admin share (${s.commissionRate ?? defaultCommRate()}%)</td><td class="num tabular" style="font-size:12px;color:#b45309">− ${money(m.adminShare)}</td></tr>
         <tr style="background:var(--surface)"><td colspan="2"><strong>Your net earnings</strong></td><td class="num tabular" style="color:#0f766e"><strong>${money(m.sellerNet)}</strong></td></tr>
       </tbody></table></div>
       <div class="no-print" style="display:flex;gap:8px;justify-content:flex-end;padding-top:10px;border-top:1px solid var(--border)">
@@ -3142,6 +3245,8 @@ function openSellerOrderDlg(o) {
 }
 
 $('#seller-view').addEventListener('click', async e => {
+  const pvBtn = e.target.closest('[data-view-prod-img]');
+  if (pvBtn) { const p = sellerProducts.find(x => x.id === pvBtn.dataset.viewProdImg); if (p) openImgPreviewDlg(p, 'seller'); return; }
   if (e.target.closest('[data-sel-menu-open]')) { sellerMenuOpen = true; renderSeller(); return; }
   if (e.target.closest('[data-sel-menu-close]')) { sellerMenuOpen = false; renderSeller(); return; }
   const t = e.target.closest('[data-sel-tab]');
@@ -3154,7 +3259,7 @@ $('#seller-view').addEventListener('click', async e => {
     renderSeller(); return;
   }
   if (e.target.closest('[data-sel-refresh]') && activeSeller) { await loadSellerData(activeSeller); return; }
-  if (e.target.closest('[data-sel-signout]')) { sellerMenuOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
+  if (e.target.closest('[data-sel-signout]')) { stopSellerListeners(); sellerMenuOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-sel-order]'); if (oBtn) { const o = sellerOrders.find(x => x.id === oBtn.dataset.selOrder); if (o) openSellerOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-sel-prod]'); if (pBtn && activeSeller) { openProductDlg(pBtn.dataset.selProd ? sellerProducts.find(x => x.id === pBtn.dataset.selProd) : null, activeSeller); return; }
   const uBtn = e.target.closest('[data-sel-url]'); if (uBtn) { const p = sellerProducts.find(x => x.id === uBtn.dataset.selUrl); if (p) openSellerProdUrlDlg(p); return; }
@@ -3214,6 +3319,7 @@ window.addEventListener('popstate', () => { syncStoreUrlState(); syncRoute(); re
 U.onAuthStateChanged(auth, async u => {
   const route = location.hash.toLowerCase();
   if (!u) {
+    stopSellerListeners();
     isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false;
     activeSeller = null; verifiedSellerId = null; sLoginBusy = false;
     authReady = true;
@@ -3229,7 +3335,7 @@ U.onAuthStateChanged(auth, async u => {
       activeSeller = resolved; verifiedSellerId = resolved ? resolved.id : null;
       sLoginBusy = false; sLoginPass = ''; authReady = true;
       renderSeller();
-      if (resolved) await loadSellerData(resolved);
+      if (resolved) { startSellerListeners(resolved.id); await loadSellerData(resolved); }
     } catch {
       authReady = true; sLoginBusy = false;
       renderSeller();
