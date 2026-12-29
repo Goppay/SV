@@ -395,6 +395,17 @@
 <script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
 
+<div id="offline-overlay" style="position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(15,23,42,0.9);backdrop-filter:blur(4px);padding:24px">
+  <div style="width:100%;max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:12px;padding:32px;text-align:center;color:#fff;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5)">
+    <div style="width:56px;height:56px;border-radius:50%;background:rgba(244,63,94,0.15);color:#fb7185;display:grid;place-items:center;margin:0 auto 16px;border:1px solid rgba(244,63,94,0.3)">
+      <svg width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 2.829a4.978 4.978 0 01-1.414-2.83m-1.414 5.658a9 9 0 01-2.167-9.238m7.071 7.071L3 3l3.536 3.536"/></svg>
+    </div>
+    <h2 style="font-size:20px;font-weight:700;margin-bottom:8px">No Internet Connection</h2>
+    <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:24px">NEENA Shop requires an active internet connection for admin, seller portal, and storefront operations to ensure secure live inventory and order synchronization.</p>
+    <button type="button" class="btn btn-primary" id="btn-reconnect" style="width:100%;background:#0d9488;color:#fff;height:44px;font-size:14px;font-weight:600">Try reconnecting</button>
+  </div>
+</div>
+
 <div id="storefront-view">
   <div class="announce" id="announce-bar">
     <span>Checked before delivery</span><span class="sep">·</span><span>Delivery across Ghana</span><span class="sep">·</span><span>Pay on delivery</span>
@@ -724,6 +735,7 @@ let activeThreadSellerId = '', adminReplySubject = '', adminReplyBody = '';
 let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null, admProdFilter = 'all';
 let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false, dlgOrderStockDeducted = false;
 let dlgCatPopOpen = false;
+let isAppOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
 let activeSeller = null, verifiedSellerId = null, sellerTab = 'Overview', sellerMenuOpen = false;
 let sellerProducts = [], sellerOrders = [], sellerSettlements = [], sellerMessages = [], sellerReplyBody = '', sellerFlash = '', sellerErrs = [];
@@ -3562,6 +3574,39 @@ renderStorefront();
 syncRoute();
 listCol('products').then(l => { catalogLoaded = true; if (l.length) { products = l; renderStorefront(); } }).catch(() => { catalogLoaded = true; renderStorefront(); });
 F.getDoc(F.doc(db, 'settings', 'shop')).then(s => { if (s.data()) { settings = { ...settings, ...s.data() }; applySettingsToStore(true); } }).catch(() => {});
+
+function updateOnlineStatus(online) {
+  isAppOnline = online;
+  const ov = $('#offline-overlay');
+  if (ov) ov.style.display = online ? 'none' : 'flex';
+}
+
+async function verifyConnectivity() {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    updateOnlineStatus(false);
+    return;
+  }
+  try {
+    const controller = new AbortController();
+    const tId = setTimeout(() => controller.abort(), 4000);
+    await fetch('https://www.google.com/generate_204', { mode: 'no-cors', signal: controller.signal, cache: 'no-store' });
+    clearTimeout(tId);
+    updateOnlineStatus(true);
+  } catch {
+    const online = typeof navigator !== 'undefined' ? navigator.onLine : false;
+    updateOnlineStatus(online);
+  }
+}
+
+window.addEventListener('online', () => verifyConnectivity());
+window.addEventListener('offline', () => updateOnlineStatus(false));
+const recBtn = $('#btn-reconnect');
+if (recBtn) recBtn.addEventListener('click', () => {
+  recBtn.textContent = 'Checking…';
+  verifyConnectivity().finally(() => { recBtn.textContent = 'Try reconnecting'; });
+});
+setInterval(() => { verifyConnectivity(); }, 15000);
+verifyConnectivity();
 </script>
 </body>
 </html>
