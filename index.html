@@ -145,6 +145,9 @@
   .toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .toolbar-controls .input { width: 230px; }
   .toolbar-controls .select { width: auto; min-width: 155px; }
+  .store-pop-btn { height: 40px; min-width: 156px; border-color: var(--border-strong); }
+  .store-pop-menu { max-width: calc(100vw - 24px); max-height: 290px; overflow-y: auto; z-index: 40; }
+  .store-pop-menu-right { left: auto; right: 0; width: 210px; }
 
   .product-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; margin-top: 28px; }
   .card {
@@ -461,15 +464,20 @@
         </div>
         <div class="toolbar-controls">
           <input type="search" class="input" id="search-input" placeholder="Search products…" aria-label="Search products">
-          <select class="select" id="category-select" aria-label="Filter by category">
-            <option value="">All categories</option>
-          </select>
-          <select class="select" id="sort-select" aria-label="Sort products">
-            <option value="default">Sort: Featured</option>
-            <option value="price-asc">Price: Low to High</option>
-            <option value="price-desc">Price: High to Low</option>
-            <option value="name-asc">Name: A to Z</option>
-          </select>
+          <div class="status-pop-wrap" id="cat-pop-wrap">
+            <button type="button" class="status-pop-btn store-pop-btn" id="btn-cat-pop" aria-haspopup="listbox" aria-expanded="false" aria-label="Filter by category">
+              <span class="status-pop-lbl"><span aria-hidden="true" style="color:var(--muted)">☰</span><span id="cat-pop-label">All categories</span></span>
+              <span style="font-size:11px;color:var(--muted)">▾</span>
+            </button>
+            <div class="status-pop-menu store-pop-menu" id="cat-pop-menu" role="listbox" aria-label="Product categories" hidden></div>
+          </div>
+          <div class="status-pop-wrap" id="sort-pop-wrap">
+            <button type="button" class="status-pop-btn store-pop-btn" id="btn-sort-pop" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort products">
+              <span class="status-pop-lbl"><span aria-hidden="true" style="color:var(--muted)">⇅</span><span id="sort-pop-label">Sort: Featured</span></span>
+              <span style="font-size:11px;color:var(--muted)">▾</span>
+            </button>
+            <div class="status-pop-menu store-pop-menu store-pop-menu-right" id="sort-pop-menu" role="listbox" aria-label="Sort products" hidden></div>
+          </div>
         </div>
       </div>
       <div class="product-grid" id="product-grid"></div>
@@ -699,6 +707,14 @@ let settings = { deliveryFee: 30 };
 let cart = {};
 try { cart = JSON.parse(localStorage.getItem('akatiCart')) || {}; } catch {}
 let activeCat = '', searchQ = '', sortMode = 'default';
+let storeCatOpen = false, storeSortOpen = false;
+const STORE_SORT_OPTS = [
+  { value: 'default', label: 'Sort: Featured' },
+  { value: 'price-asc', label: 'Price: Low to High' },
+  { value: 'price-desc', label: 'Price: High to Low' },
+  { value: 'name-asc', label: 'Name: A to Z' }
+];
+let storeCatCache = { opts: [], counts: {}, total: 0 };
 let urlSellerKey = '', urlProductKey = '', pageQty = 1;
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
 let adminOrders = [], adminProducts = [], adminSellers = [], adminMessages = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
@@ -744,6 +760,7 @@ function navigateStoreUrl(next = {}) {
   urlSellerKey = next.sellerKey || '';
   urlProductKey = next.productKey || '';
   activeCat = ''; searchQ = ''; pageQty = 1;
+  storeCatOpen = false; storeSortOpen = false;
   if ($('#search-input')) $('#search-input').value = '';
   renderStorefront();
   syncRoute();
@@ -1018,11 +1035,11 @@ function renderStorefront() {
   }).join('');
 
   const opts = getMergedCategories(settings.customCategories, visible);
+  storeCatCache = { opts, counts, total: visible.length };
 
   $('#cat-bar').innerHTML = `<button type="button" class="cat-btn ${activeCat === '' ? 'active' : ''}" data-cat="">All items</button>` +
     opts.map(c => `<button type="button" class="cat-btn ${activeCat === c.slug ? 'active' : ''}" data-cat="${esc(c.slug)}">${esc(c.name)}</button>`).join('');
-  $('#category-select').innerHTML = `<option value="">All categories</option>` +
-    opts.map(c => `<option value="${esc(c.slug)}" ${c.slug === activeCat ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  updateStorePopUI();
   $('#btn-clear-cat').hidden = !activeCat;
 
   const activeName = opts.find(c => c.slug === activeCat)?.name;
@@ -1329,9 +1346,57 @@ $('#btn-menu-toggle').addEventListener('click', () => {
   $('#btn-menu-toggle').setAttribute('aria-expanded', String(open));
 });
 $('#mobile-nav').querySelectorAll('a').forEach(a => a.addEventListener('click', () => { $('#mobile-nav').hidden = true; }));
+function updateStorePopUI() {
+  const { opts, counts, total } = storeCatCache;
+  const activeCatName = opts.find(c => c.slug === activeCat)?.name || 'All categories';
+  const catLbl = $('#cat-pop-label'); if (catLbl) catLbl.textContent = activeCatName;
+  const catBtn = $('#btn-cat-pop'); if (catBtn) catBtn.setAttribute('aria-expanded', String(storeCatOpen));
+  const catMenu = $('#cat-pop-menu');
+  if (catMenu) {
+    catMenu.hidden = !storeCatOpen;
+    if (storeCatOpen) {
+      catMenu.innerHTML = `<button type="button" class="status-pop-opt ${activeCat === '' ? 'active' : ''}" role="option" aria-selected="${activeCat === ''}" data-pick-cat=""><span class="chk">${activeCat === '' ? '✓' : ''}</span><span class="txt">All categories</span><span class="cnt">${esc(total)}</span></button>
+        <div class="status-pop-sep"></div>` +
+        opts.map(c => {
+          const on = activeCat === c.slug;
+          const n = counts[c.slug] || 0;
+          return `<button type="button" class="status-pop-opt ${on ? 'active' : ''}" role="option" aria-selected="${on}" data-pick-cat="${esc(c.slug)}"><span class="chk">${on ? '✓' : ''}</span><span class="txt">${esc(c.name)}</span><span class="cnt">${esc(n)}</span></button>`;
+        }).join('');
+    }
+  }
+
+  const activeSortLbl = (STORE_SORT_OPTS.find(o => o.value === sortMode) || STORE_SORT_OPTS[0]).label;
+  const sortLbl = $('#sort-pop-label'); if (sortLbl) sortLbl.textContent = activeSortLbl;
+  const sortBtn = $('#btn-sort-pop'); if (sortBtn) sortBtn.setAttribute('aria-expanded', String(storeSortOpen));
+  const sortMenu = $('#sort-pop-menu');
+  if (sortMenu) {
+    sortMenu.hidden = !storeSortOpen;
+    if (storeSortOpen) {
+      sortMenu.innerHTML = STORE_SORT_OPTS.map(o => {
+        const on = sortMode === o.value;
+        return `<button type="button" class="status-pop-opt ${on ? 'active' : ''}" role="option" aria-selected="${on}" data-pick-sort="${esc(o.value)}"><span class="chk">${on ? '✓' : ''}</span><span class="txt">${esc(o.label)}</span></button>`;
+      }).join('');
+    }
+  }
+}
+
 $('#search-input').addEventListener('input', e => { searchQ = e.target.value; renderStorefront(); });
-$('#category-select').addEventListener('change', e => { activeCat = e.target.value; renderStorefront(); });
-$('#sort-select').addEventListener('change', e => { sortMode = e.target.value; renderStorefront(); });
+$('#btn-cat-pop').addEventListener('click', () => { storeSortOpen = false; storeCatOpen = !storeCatOpen; updateStorePopUI(); });
+$('#btn-sort-pop').addEventListener('click', () => { storeCatOpen = false; storeSortOpen = !storeSortOpen; updateStorePopUI(); });
+$('#cat-pop-menu').addEventListener('click', e => {
+  const opt = e.target.closest('[data-pick-cat]');
+  if (!opt) return;
+  activeCat = opt.dataset.pickCat;
+  storeCatOpen = false;
+  renderStorefront();
+});
+$('#sort-pop-menu').addEventListener('click', e => {
+  const opt = e.target.closest('[data-pick-sort]');
+  if (!opt) return;
+  sortMode = opt.dataset.pickSort;
+  storeSortOpen = false;
+  renderStorefront();
+});
 $('#btn-clear-cat').addEventListener('click', () => { activeCat = ''; renderStorefront(); });
 $('#btn-reset-filters').addEventListener('click', () => { activeCat = ''; searchQ = ''; $('#search-input').value = ''; renderStorefront(); });
 $('#track-form').addEventListener('submit', e => { e.preventDefault(); lookupOrder($('#track-input').value); });
@@ -1389,6 +1454,7 @@ document.addEventListener('keydown', e => {
     if (dlgOrderStatusOpen) { dlgOrderStatusOpen = false; updateDlgStatusUI(); return; }
     ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop', 'seller-dlg-backdrop'].forEach(hideBack);
     $('#mobile-nav').hidden = true;
+    if (storeCatOpen || storeSortOpen) { storeCatOpen = false; storeSortOpen = false; updateStorePopUI(); }
     if (adminMenuOpen) { adminMenuOpen = false; if (location.hash.toLowerCase() === '#admin') renderAdmin(); }
     if (sellerMenuOpen) { sellerMenuOpen = false; if (location.hash.toLowerCase() === '#seller') renderSeller(); }
     if (oStatusOpen) { oStatusOpen = false; updateStatusFilterUI(); }
@@ -1400,6 +1466,14 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('mousedown', e => {
+  if (storeCatOpen && !e.target.closest('#cat-pop-wrap')) {
+    storeCatOpen = false;
+    updateStorePopUI();
+  }
+  if (storeSortOpen && !e.target.closest('#sort-pop-wrap')) {
+    storeSortOpen = false;
+    updateStorePopUI();
+  }
   if (oStatusOpen && !e.target.closest('#ao-status-wrap')) {
     oStatusOpen = false;
     updateStatusFilterUI();
