@@ -661,7 +661,25 @@ const orderTotal = o => (o.items || []).reduce((s, i) => s + Number(i.qty) * Num
 const statusColor = s => ({ Confirmed: '#047857', 'Out for delivery': '#0369a1', Delivered: '#0f766e', Cancelled: '#be123c', Pending: '#b45309' }[s] || '#b45309');
 const cellCsv = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
 const listCol = async c => (await F.getDocs(F.collection(db, c))).docs.map(d => ({ ...d.data(), id: d.id }));
-const validImg = u => /^https?:\/\//i.test(u || '') || /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(u || '');
+const validImg = u => {
+  const clean = String(u || '').trim();
+  if (!clean) return false;
+  return /^https?:\/\//i.test(clean) || /^\/(?!\/)/.test(clean) || /^data:image\/[a-z0-9.+-]+;base64,/i.test(clean);
+};
+function defaultCommRate() {
+  const raw = (isAdmin ? adminSettings.defaultCommissionRate : settings.defaultCommissionRate) ?? settings.defaultCommissionRate ?? adminSettings.defaultCommissionRate;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return DEFAULT_COMMISSION;
+  const num = Number(raw);
+  return isFinite(num) ? Math.max(0, Math.min(100, Math.round(num * 100) / 100)) : DEFAULT_COMMISSION;
+}
+function prodThumbHtml(p, size = 40) {
+  const box = `width:${size}px;height:${size}px;flex-shrink:0;border-radius:6px;border:1px solid var(--border);background:#f1f5f9;overflow:hidden;display:inline-flex;align-items:center;justify-content:center`;
+  if (p && validImg(p.image)) {
+    return `<span style="${box}"><img src="${esc(String(p.image).trim())}" alt="${esc(p.name || '')}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover"></span>`;
+  }
+  const ch = esc(((p && p.name) || 'N').trim()[0] || 'N').toUpperCase();
+  return `<span style="${box};font-size:${Math.max(11, Math.round(size * 0.36))}px;font-weight:700;color:#94a3b8">${ch}</span>`;
+}
 
 let toastTimer;
 const toast = msg => {
@@ -1611,7 +1629,7 @@ function renderAdmin(loginErr = '') {
       </tbody></table></div>` : ''}
     <h2 style="font-size:16px;margin-bottom:10px">Needs action</h2>${ordersTableHtml(pending, 'No pending orders waiting for confirmation.')}
     <h2 style="font-size:16px;margin:24px 0 10px">Restock alerts</h2>
-    ${lowItems.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th></tr></thead><tbody>${lowItems.map(p => `<tr><td>${esc(p.name)}</td><td class="num tabular" style="font-weight:600;color:${p.stock == 0 ? 'var(--danger)' : 'var(--warn)'}">${esc(p.stock)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock levels look healthy.</p></div>`}`;
+    ${lowItems.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th></tr></thead><tbody>${lowItems.map(p => `<tr><td><div style="display:flex;align-items:center;gap:10px">${prodThumbHtml(p, 34)}<span>${esc(p.name)}</span></div></td><td class="num tabular" style="font-weight:600;color:${p.stock == 0 ? 'var(--danger)' : 'var(--warn)'}">${esc(p.stock)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock levels look healthy.</p></div>`}`;
   } else if (adminTab === 'Orders') {
     body = `<div class="admin-bar">
       <input class="input" id="ao-search" type="search" placeholder="Order, name, phone, town…" value="${esc(oSearch)}">
@@ -1636,7 +1654,7 @@ function renderAdmin(loginErr = '') {
     ${prodList.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Added by</th><th>Category</th><th class="num">Price</th><th class="num">Admin earns</th><th class="num">Stock</th><th>Status</th><th class="num">Actions</th></tr></thead><tbody>
       ${prodList.map(p => {
         const isSP = Boolean(p.sellerId);
-        const rate = p.commissionRate ?? DEFAULT_COMMISSION;
+        const rate = p.commissionRate ?? defaultCommRate();
         const split = calcCommission(p.price, rate);
         const ap = prodApprovalStatus(p);
         const stHtml = ap === 'pending'
@@ -1645,7 +1663,7 @@ function renderAdmin(loginErr = '') {
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:180px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Approved · Hidden' : 'Approved · Shown'}</span>`;
         return `<tr${ap === 'pending' ? ' style="background:#fffbeb4d"' : ''}>
-          <td><strong>${esc(p.name)}</strong></td>
+          <td><div style="display:flex;align-items:center;gap:10px;min-width:170px">${prodThumbHtml(p, 40)}<strong>${esc(p.name)}</strong></div></td>
           <td>${isSP ? `<span class="badge badge-teal">${esc(p.sellerUsername || 'Seller')}</span>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">Stock by ${esc(p.lastStockBy)}${p.lastStockDelta !== undefined ? ` (${p.lastStockDelta >= 0 ? '+' : ''}${p.lastStockDelta})` : ''}</div>` : ''}` : `<span style="font-size:12px;color:var(--muted)">Admin</span>`}</td>
           <td>${esc(p.category || '—')}</td>
           <td class="num tabular" style="white-space:nowrap">${money(p.price)}</td>
@@ -1660,6 +1678,7 @@ function renderAdmin(loginErr = '') {
     body = `<div class="admin-bar" style="justify-content:space-between">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn btn-primary" data-adm-seller="">+ Add seller</button>
+        <button type="button" class="btn btn-outline" data-adm-share-dlg="">Change share (${esc(defaultCommRate())}%)</button>
         <button type="button" class="btn btn-outline" data-adm-comm-csv>Export CSV</button>
         <button type="button" class="btn btn-teal" data-adm-msg-dlg="all" ${adminSellers.length ? '' : 'disabled'}>Message sellers</button>
       </div>
@@ -1678,7 +1697,7 @@ function renderAdmin(loginErr = '') {
         return `<tr>
           <td><strong>${esc(s.username)}</strong><div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></td>
           <td><span style="font-size:12px;font-weight:600;color:${s.active ? 'var(--ok)' : 'var(--muted)'}"><span class="status-dot" style="background:${s.active ? '#10b981' : '#94a3b8'}"></span>${s.active ? 'Active' : 'Suspended'}</span></td>
-          <td class="num tabular">${esc(s.commissionRate ?? DEFAULT_COMMISSION)}%</td>
+          <td class="num tabular"><button type="button" data-adm-share-dlg="${esc(s.id)}" title="Change admin share % for this seller" style="border:0;background:none;padding:2px 6px;border-radius:4px;font-weight:600;color:var(--ink-2);cursor:pointer">${esc(s.commissionRate ?? defaultCommRate())}% ✎</button></td>
           <td class="num tabular" style="font-size:12px;white-space:nowrap">${delText}</td>
           <td class="num tabular">${st.productsCount}</td>
           <td class="num tabular" style="font-weight:600;white-space:nowrap">${money(st.grossSales)}</td>
@@ -1781,6 +1800,7 @@ function renderAdmin(loginErr = '') {
       <div class="field"><label>Low stock warning at</label><input class="input tabular" name="lowStock" type="number" step="1" value="${esc(adminSettings.lowStock ?? '')}"></div></div>
       <div class="two-col"><div class="field"><label>Support phone</label><input class="input" name="supportPhone" type="tel" value="${esc(adminSettings.supportPhone ?? '')}"></div>
       <div class="field"><label>Support email</label><input class="input" name="supportEmail" type="email" value="${esc(adminSettings.supportEmail ?? '')}"></div></div>
+      <div class="field"><label>Default admin share on seller sales (%)</label><input class="input tabular" name="defaultCommissionRate" type="number" min="0" max="100" step="any" value="${esc(defaultCommRate())}"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Used as the default percentage when creating new sellers (you can also update sellers in bulk under Sellers).</small></div>
       <div class="field"><label>Shop notice (shown in announcement bar)</label><input class="input" name="notice" type="text" value="${esc(adminSettings.notice ?? '')}"></div>
       <button type="submit" class="btn btn-primary">Save settings</button></form>
       <div class="panel"><h2 style="font-size:16px;margin-bottom:6px">Categories</h2>
@@ -1879,7 +1899,10 @@ function openOrderDlg(o) {
       </div>
       ${c.phone ? `<div class="no-print" style="display:flex;gap:8px;margin-bottom:14px"><a class="btn btn-outline btn-sm" href="tel:${esc(c.phone)}">Call customer</a><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/${phoneWA(c.phone)}?text=${waMsg}">WhatsApp</a></div>` : ''}
       <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>
-        ${(o.items || []).map(i => `<tr><td>${esc(i.name)}${i.sellerUsername ? `<div style="font-size:11px;color:#0f766e;margin-top:2px">Seller: ${esc(i.sellerUsername)}${i.adminShare !== undefined ? ` · Admin ${esc(i.commissionRate ?? DEFAULT_COMMISSION)}% (${money(i.adminShare)})` : ''}</div>` : ''}</td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`).join('')}
+        ${(o.items || []).map(i => {
+          const mp = matchOrderProduct(i, adminProducts.length ? adminProducts : products);
+          return `<tr><td><div style="display:flex;align-items:center;gap:10px">${mp ? prodThumbHtml(mp, 32) : ''}<div><div>${esc(i.name)}</div>${i.sellerUsername ? `<div style="font-size:11px;color:#0f766e;margin-top:2px">Seller: ${esc(i.sellerUsername)}${i.adminShare !== undefined ? ` · Admin ${esc(i.commissionRate ?? DEFAULT_COMMISSION)}% (${money(i.adminShare)})` : ''}</div>` : ''}</div></div></td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`;
+        }).join('')}
         ${delRows}
         <tr style="background:var(--surface)"><td colspan="2"><strong>Total</strong></td><td class="num tabular"><strong>${money(total)}</strong></td></tr>
       </tbody></table></div>
@@ -1936,7 +1959,7 @@ function openProductDlg(p = null, sellerCtx = null) {
   const item = p || { visible: true };
   const ownerRole = sellerCtx ? 'seller' : 'admin';
   const showSplit = Boolean(sellerCtx || item.sellerId);
-  const rate = sellerCtx ? (sellerCtx.commissionRate ?? DEFAULT_COMMISSION) : (item.commissionRate ?? DEFAULT_COMMISSION);
+  const rate = sellerCtx ? (sellerCtx.commissionRate ?? defaultCommRate()) : (item.commissionRate ?? defaultCommRate());
   const fallbackFeeLabel = (sellerCtx && sellerCtx.deliveryFee !== undefined && sellerCtx.deliveryFee !== null)
     ? `your seller fee (${money(sellerCtx.deliveryFee)})` : `store default (${money(feeNum())})`;
   const initialSpecs = (item.specs || []).filter(s => s && (s.label || s.value)).length
@@ -2040,19 +2063,40 @@ function openQuickStockDlg(p, mode = 'admin') {
 }
 
 function openSellerDlg(s = null) {
+  const defComm = defaultCommRate();
   $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>${s ? 'Edit seller' : 'Add seller'}</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
     <form class="modal-body" id="adm-seller-form" data-id="${esc(s?.id || '')}">
       <div class="field"><label>Username</label><input class="input" name="username" required minlength="2" maxlength="32" value="${esc(s?.username || '')}" placeholder="e.g. ama_store"></div>
       <div class="field"><label>${s ? 'New password (leave blank to keep current)' : 'Password (min 6 characters)'}</label><input class="input" name="password" type="password" ${s ? '' : 'required'} minlength="6" autocomplete="new-password" placeholder="${s ? 'Leave blank to keep existing' : 'At least 6 characters'}"></div>
       <div class="two-col">
         <div class="field"><label>Phone (optional)</label><input class="input tabular" name="phone" type="tel" value="${esc(s?.phone || '')}" placeholder="0240000000"></div>
-        <div class="field"><label>Admin share %</label><input class="input tabular" name="commissionRate" type="number" min="0" max="100" step="any" required value="${esc(s?.commissionRate ?? DEFAULT_COMMISSION)}"></div>
+        <div class="field"><label>Admin share %</label><input class="input tabular" name="commissionRate" type="number" min="0" max="100" step="any" required value="${esc(s?.commissionRate ?? defComm)}"></div>
       </div>
       <div class="field"><label>Seller delivery fee (GH₵, optional)</label><input class="input tabular" name="deliveryFee" type="number" min="0" step="any" value="${s && s.deliveryFee !== undefined && s.deliveryFee !== null ? esc(s.deliveryFee) : ''}" placeholder="Leave blank to use store default (${esc(feeNum())})"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Enter 0 for free delivery on this seller's products.</small></div>
       ${s ? `<div class="field"><label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Active account</label></div>` : ''}
       <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
         <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
         <button type="submit" class="btn btn-primary btn-sm">${s ? 'Save seller' : 'Create seller'}</button>
+      </div>
+    </form>`;
+  showBack('admin-dlg-backdrop');
+}
+
+function openShareRateDlg(s = null) {
+  const defRate = defaultCommRate();
+  const initialRate = s ? (s.commissionRate ?? defRate) : defRate;
+  const sp = calcCommission(100, initialRate);
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>${s ? `Admin share for ${esc(s.username)}` : 'Seller sales share (%)'}</h2><small style="color:var(--muted)">${s ? 'Updates this seller and all their products.' : 'Control the percentage allocated to admin on seller sales.'}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <form class="modal-body" id="adm-share-form" data-id="${esc(s?.id || '')}">
+      <div class="field"><label>Admin percentage share on seller sales (%)</label><input class="input tabular" id="adm-share-pct" name="rate" type="number" min="0" max="100" step="any" required value="${esc(initialRate)}"></div>
+      <div class="split-box" id="adm-share-preview" style="margin-bottom:14px">On a <strong>GH₵ 100.00</strong> sale: Admin earns <strong class="tabular">${money(sp.adminShare)}</strong> (${sp.rate}%) · Seller keeps <strong class="tabular">${money(sp.sellerNet)}</strong> (${100 - sp.rate}%)</div>
+      ${!s ? `<div style="display:grid;gap:8px;margin-bottom:14px">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" name="saveAsDefault" checked> Set as default percentage for new sellers</label>
+        ${adminSellers.length ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" name="applyToAll" checked> Apply immediately to all ${adminSellers.length} existing seller${adminSellers.length === 1 ? '' : 's'} &amp; their products</label>` : ''}
+      </div>` : ''}
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">Save percentage</button>
       </div>
     </form>`;
   showBack('admin-dlg-backdrop');
@@ -2100,8 +2144,9 @@ function shrinkFile(file) {
     r.onload = () => {
       img.onload = () => {
         const k = Math.min(1, 800 / Math.max(img.width, img.height));
-        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.82));
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        const ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.82));
       };
       img.onerror = rej; img.src = r.result;
     };
@@ -2151,6 +2196,7 @@ $('#admin-view').addEventListener('click', async e => {
   const qBtn = e.target.closest('[data-adm-qstock]'); if (qBtn) { const p = adminProducts.find(x => x.id === qBtn.dataset.admQstock); if (p) openQuickStockDlg(p, 'admin'); return; }
   const pBtn = e.target.closest('[data-adm-prod]'); if (pBtn) { openProductDlg(pBtn.dataset.admProd ? adminProducts.find(x => x.id === pBtn.dataset.admProd) : null); return; }
   const sBtn = e.target.closest('[data-adm-seller]'); if (sBtn) { openSellerDlg(sBtn.dataset.admSeller ? adminSellers.find(x => x.id === sBtn.dataset.admSeller) : null); return; }
+  const shBtn = e.target.closest('[data-adm-share-dlg]'); if (shBtn) { openShareRateDlg(shBtn.dataset.admShareDlg ? adminSellers.find(x => x.id === shBtn.dataset.admShareDlg) : null); return; }
   const mBtn = e.target.closest('[data-adm-msg-dlg]'); if (mBtn) { openMsgDlg(mBtn.dataset.admMsgDlg || 'all'); return; }
   const thBtn = e.target.closest('[data-adm-thread]');
   if (thBtn) {
@@ -2372,6 +2418,14 @@ $('#admin-dlg').addEventListener('change', async e => {
 
 $('#admin-dlg').addEventListener('input', e => {
   if (e.target.name === 'price' && e.target.closest('#adm-prod-form')) { updateSplitPreview(); return; }
+  if (e.target.id === 'adm-share-pct') {
+    const pv = $('#adm-share-preview'), r = Math.max(0, Math.min(100, Number(e.target.value || 0)));
+    if (pv) {
+      const sp = calcCommission(100, isFinite(r) ? r : 0);
+      pv.innerHTML = `On a <strong>GH₵ 100.00</strong> sale: Admin earns <strong class="tabular">${money(sp.adminShare)}</strong> (${sp.rate}%) · Seller keeps <strong class="tabular">${money(sp.sellerNet)}</strong> (${100 - sp.rate}%)`;
+    }
+    return;
+  }
   if (e.target.id === 'adm-prod-slug') {
     const clean = e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     e.target.value = clean;
@@ -2432,7 +2486,13 @@ document.addEventListener('submit', async e => {
     try { await U.signInWithEmailAndPassword(auth, loginEmail, loginPassword); }
     catch (err) {
       loginBusy = false;
-      renderAdmin(`Sign-in failed. Check your email, password and connection. (${err.code || 'error'})`);
+      const code = err?.code || '';
+      const msg = code === 'auth/network-request-failed'
+        ? 'Network error. Check your connection and try again.'
+        : code === 'auth/too-many-requests'
+        ? 'Too many failed attempts. Please wait a moment and try again.'
+        : 'Incorrect username or password.';
+      renderAdmin(msg);
     }
   }
   if (e.target.id === 'adm-order-form') {
@@ -2526,7 +2586,7 @@ document.addEventListener('submit', async e => {
     if (isSellerSave) {
       data.sellerId = activeSeller.id;
       data.sellerUsername = activeSeller.username;
-      data.commissionRate = activeSeller.commissionRate ?? DEFAULT_COMMISSION;
+      data.commissionRate = activeSeller.commissionRate ?? defaultCommRate();
       data.sellerDeliveryFee = activeSeller.deliveryFee ?? null;
     }
     const now = new Date().toISOString();
@@ -2635,7 +2695,8 @@ document.addEventListener('submit', async e => {
     try {
       const username = String(d.username || '').trim(), usernameKey = slugUser(username);
       if (usernameKey.length < 2) throw new Error('Username must have at least 2 letters or numbers.');
-      const rate = Math.max(0, Math.min(100, Number(d.commissionRate ?? DEFAULT_COMMISSION)));
+      const rawRate = String(d.commissionRate ?? '').trim();
+      const rate = rawRate !== '' && isFinite(Number(rawRate)) ? Math.max(0, Math.min(100, Math.round(Number(rawRate) * 100) / 100)) : defaultCommRate();
       const phone = String(d.phone || '').trim();
       const trimmedFee = String(d.deliveryFee ?? '').trim();
       const deliveryFee = trimmedFee !== '' && isFinite(Number(trimmedFee)) ? Math.max(0, Math.round(Number(trimmedFee) * 100) / 100) : null;
@@ -2771,10 +2832,61 @@ document.addEventListener('submit', async e => {
     adminReplySubject = ''; adminReplyBody = '';
     adminFlash = `Reply sent to ${s?.username || fallback}.`; renderAdmin();
   }
+  if (e.target.id === 'adm-share-form') {
+    e.preventDefault();
+    const sid = e.target.dataset.id, d = Object.fromEntries(new FormData(e.target));
+    const raw = String(d.rate ?? '').trim();
+    if (raw === '' || !isFinite(Number(raw))) { toast('Enter a valid percentage (0-100).'); return; }
+    const rate = Math.max(0, Math.min(100, Math.round(Number(raw) * 100) / 100));
+    const now = new Date().toISOString();
+    if (sid) {
+      const s = adminSellers.find(x => x.id === sid); if (!s) return;
+      await F.updateDoc(F.doc(db, 'sellers', s.id), { commissionRate: rate, updatedAt: now });
+      s.commissionRate = rate; s.updatedAt = now;
+      const pSnap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)));
+      if (!pSnap.empty) {
+        const batch = F.writeBatch(db);
+        pSnap.docs.forEach(pd => batch.update(pd.ref, { commissionRate: rate }));
+        await batch.commit().catch(() => {});
+      }
+      adminProducts.forEach(p => { if (p.sellerId === s.id) p.commissionRate = rate; });
+      products = [...adminProducts];
+      hideBack('admin-dlg-backdrop'); adminFlash = `Updated admin share for ${s.username} to ${rate}%.`; renderAdmin(); renderStorefront();
+      return;
+    }
+    const saveDef = 'saveAsDefault' in d, applyAll = 'applyToAll' in d;
+    if (!saveDef && !applyAll) { toast('Choose at least one option.'); return; }
+    const notes = [];
+    if (saveDef) {
+      const merged = { ...adminSettings, defaultCommissionRate: rate, customCategories: adminSettings.customCategories || [] };
+      await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
+      adminSettings = merged; settings = { ...settings, ...merged };
+      notes.push(`default set to ${rate}%`);
+    }
+    if (applyAll && adminSellers.length) {
+      for (const s of adminSellers) {
+        await F.updateDoc(F.doc(db, 'sellers', s.id), { commissionRate: rate, updatedAt: now });
+        s.commissionRate = rate; s.updatedAt = now;
+        const pSnap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)));
+        if (!pSnap.empty) {
+          const batch = F.writeBatch(db);
+          pSnap.docs.forEach(pd => batch.update(pd.ref, { commissionRate: rate }));
+          await batch.commit().catch(() => {});
+        }
+      }
+      adminProducts.forEach(p => { if (p.sellerId) p.commissionRate = rate; });
+      products = [...adminProducts];
+      notes.push(`applied to all ${adminSellers.length} seller${adminSellers.length === 1 ? '' : 's'}`);
+    }
+    hideBack('admin-dlg-backdrop'); adminFlash = `Admin share updated (${notes.join(', ')}).`; renderAdmin(); renderStorefront();
+    return;
+  }
   if (e.target.id === 'adm-settings-form') {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    const merged = { ...d, customCategories: adminSettings.customCategories || [] };
+    const rawRate = String(d.defaultCommissionRate ?? '').trim();
+    const normRate = rawRate !== '' && isFinite(Number(rawRate)) ? Math.max(0, Math.min(100, Math.round(Number(rawRate) * 100) / 100)) : defaultCommRate();
+    const merged = { ...d, defaultCommissionRate: normRate, customCategories: adminSettings.customCategories || [] };
     await F.setDoc(F.doc(db, 'settings', 'shop'), merged);
     adminSettings = merged; settings = { ...settings, ...merged };
     adminFlash = 'Settings saved.'; renderAdmin(); applySettingsToStore();
@@ -2802,7 +2914,7 @@ document.addEventListener('submit', async e => {
     if (btn) { btn.disabled = true; btn.textContent = 'Please wait…'; }
     try {
       const key = slugUser(sLoginUser);
-      if (!key) throw new Error('Enter a valid username.');
+      if (!key) throw new Error('Incorrect username or password.');
       let authEmail = makeSellerEmail(key, false);
       const lk = await F.getDoc(F.doc(db, 'sellerLookups', key)).catch(() => null);
       if (lk && lk.exists()) {
@@ -2817,7 +2929,15 @@ document.addEventListener('submit', async e => {
       renderSeller(); await loadSellerData(resolved);
     } catch (err) {
       sLoginBusy = false;
-      renderSeller(err.message || 'Incorrect username or password.');
+      const code = err?.code || '';
+      const msg = code === 'auth/network-request-failed'
+        ? 'Network error. Check your connection and try again.'
+        : code === 'auth/too-many-requests'
+        ? 'Too many failed attempts. Please wait a moment and try again.'
+        : err?.message === 'This seller account has been suspended by the admin.' || err?.message === 'This account is not an active seller account.'
+        ? err.message
+        : 'Incorrect username or password.';
+      renderSeller(msg);
     }
   }
   if (e.target.id === 'seller-reply-form' && activeSeller) {
@@ -2864,7 +2984,7 @@ function renderSeller(loginErr = '') {
     return;
   }
 
-  const s = activeSeller, rate = s.commissionRate ?? DEFAULT_COMMISSION;
+  const s = activeSeller, rate = s.commissionRate ?? defaultCommRate();
   const unreadMsgs = sellerMessages.filter(m => !m.readBySeller).length;
   let totalGross = 0, totalShare = 0, totalNet = 0, unpaidShare = 0, settledShare = 0;
   const unsettledOrders = [];
@@ -2902,7 +3022,7 @@ function renderSeller(loginErr = '') {
     </div>
     <div class="two-col">
       <div><h2 style="font-size:15px;margin-bottom:8px">Recent orders</h2>${sellerOrders.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Your net</th><th>Status</th><th class="num">Action</th></tr></thead><tbody>${sellerOrders.slice(0, 6).map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}</td><td>${esc(o.customer?.name || '—')}</td><td class="num tabular" style="color:#0f766e;font-weight:600">${money(m.sellerNet)}</td><td style="font-size:12px">${esc(o.status)}</td><td class="num"><button type="button" class="btn btn-outline btn-sm" data-sel-order="${esc(o.id)}">Open</button></td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>No customer orders yet.</p></div>`}</div>
-      <div><h2 style="font-size:15px;margin-bottom:8px">Restock alerts (${lowProds.length})</h2>${lowProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th><th class="num">Action</th></tr></thead><tbody>${lowProds.slice(0, 6).map(p => `<tr><td>${esc(p.name)}</td><td class="num tabular" style="color:var(--danger);font-weight:700">${esc(p.stock)}</td><td class="num"><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}">+ Stock</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>All your products have healthy stock.</p></div>`}</div>
+      <div><h2 style="font-size:15px;margin-bottom:8px">Restock alerts (${lowProds.length})</h2>${lowProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th><th class="num">Action</th></tr></thead><tbody>${lowProds.slice(0, 6).map(p => `<tr><td><div style="display:flex;align-items:center;gap:10px">${prodThumbHtml(p, 34)}<span>${esc(p.name)}</span></div></td><td class="num tabular" style="color:var(--danger);font-weight:700">${esc(p.stock)}</td><td class="num"><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}">+ Stock</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>All your products have healthy stock.</p></div>`}</div>
     </div>`;
   } else if (sellerTab === 'Orders') {
     body = `<div class="admin-bar">
@@ -2930,7 +3050,7 @@ function renderSeller(loginErr = '') {
           : ap === 'rejected'
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:170px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Hidden by you' : 'Approved · Shown'}</span>`;
-        return `<tr><td><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
+        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:170px">${prodThumbHtml(p, 40)}<div><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
   } else if (sellerTab === 'Messages') {
@@ -3005,7 +3125,10 @@ function openSellerOrderDlg(o) {
       </div>
       ${c.phone ? `<div class="no-print" style="display:flex;gap:8px;margin-bottom:12px"><a class="btn btn-outline btn-sm" href="tel:${esc(c.phone)}">Call customer</a><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/${phoneWA(c.phone)}?text=${waMsg}">WhatsApp</a></div>` : ''}
       <div class="table-wrap" style="margin-bottom:12px"><table><thead><tr><th>Your items</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>
-        ${m.items.map(i => `<tr><td>${esc(i.name)}</td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`).join('')}
+        ${m.items.map(i => {
+          const mp = matchOrderProduct(i, sellerProducts.length ? sellerProducts : products);
+          return `<tr><td><div style="display:flex;align-items:center;gap:10px">${mp ? prodThumbHtml(mp, 32) : ''}<span>${esc(i.name)}</span></div></td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`;
+        }).join('')}
         ${m.sellerDeliveryFee !== undefined ? `<tr><td colspan="2" style="color:var(--muted);font-size:12px">Your delivery fee charged</td><td class="num tabular" style="font-size:12px">${Number(m.sellerDeliveryFee) === 0 ? 'Free' : money(m.sellerDeliveryFee)}</td></tr>` : ''}
         <tr><td colspan="2" style="color:var(--muted);font-size:12px">Admin share (${s.commissionRate ?? DEFAULT_COMMISSION}%)</td><td class="num tabular" style="font-size:12px;color:#b45309">− ${money(m.adminShare)}</td></tr>
         <tr style="background:var(--surface)"><td colspan="2"><strong>Your net earnings</strong></td><td class="num tabular" style="color:#0f766e"><strong>${money(m.sellerNet)}</strong></td></tr>
