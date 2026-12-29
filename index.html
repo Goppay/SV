@@ -353,10 +353,22 @@
   .pdp-specs .sr:last-child { border-bottom: 0; }
   .pdp-specs dt { color: var(--muted); font-weight: 500; }
   .pdp-specs dd { margin: 0; color: var(--ink); font-weight: 500; text-align: right; }
+  .btn-teal { background: var(--accent); color: #fff; }
+  .btn-teal:hover:not(:disabled) { background: #0d625b; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .badge-teal { background: #f0fdfa; border: 1px solid #99f6e4; color: #115e59; }
+  .badge-amber { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+  .badge-ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+  .badge-muted { background: #f1f5f9; border: 1px solid #e2e8f0; color: #475569; }
+  .split-box { border: 1px solid #99f6e4; background: #f0fdfa; border-radius: 6px; padding: 10px 12px; font-size: 12px; color: #134e4a; margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  .stat-grid-4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 1024px) {
+    .stat-grid-4 { grid-template-columns: repeat(2, 1fr); }
+  }
   @media (max-width: 860px) {
     .admin-topbar { padding: 0 14px; }
     .admin-content { padding: 16px; }
-    .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    .stat-grid, .stat-grid-4 { grid-template-columns: repeat(2, 1fr); }
     .two-col { grid-template-columns: 1fr; }
   }
   @media (max-width: 720px) {
@@ -497,6 +509,7 @@
 </div>
 
 <div id="admin-view" hidden></div>
+<div id="seller-view" hidden></div>
 
 <div class="backdrop" id="pdp-backdrop" hidden>
   <div class="modal wide" role="dialog" aria-modal="true" aria-label="Product details" id="pdp-modal"></div>
@@ -527,21 +540,88 @@
   <div class="modal" role="dialog" aria-modal="true" id="admin-dlg"></div>
 </div>
 
+<div class="backdrop" id="seller-dlg-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" id="seller-dlg"></div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script type="module">
 const V = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const [A, U, F] = await Promise.all(['app', 'auth', 'firestore'].map(n => import(V + 'firebase-' + n + '.js')));
-const app = A.initializeApp({
+const fbCfg = {
   apiKey: "AIzaSyB_SYby1r8u46knb3MqwLQbAbWGGAbIiTI",
   authDomain: "akatishop-f0b34.firebaseapp.com",
   projectId: "akatishop-f0b34",
   storageBucket: "akatishop-f0b34.firebasestorage.app",
   messagingSenderId: "837905372824",
   appId: "1:837905372824:web:9ae81abd1cf1f90a28a2ed"
-});
+};
+const app = A.initializeApp(fbCfg);
 const auth = U.getAuth(app), db = F.getFirestore(app);
 U.setPersistence(auth, U.browserLocalPersistence).catch(() => {});
+
+function getProvisionerAuth() {
+  const name = 'seller-provisioner';
+  const existing = A.getApps().find(x => x.name === name);
+  const secApp = existing || A.initializeApp(fbCfg, name);
+  return U.getAuth(secApp);
+}
+const DEFAULT_COMMISSION = 20;
+const slugUser = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 32);
+const makeSellerEmail = (key, unique = false) => {
+  const c = slugUser(key) || 'seller';
+  if (!unique) return `${c}@seller.neena.shop`;
+  return `${c}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}@seller.neena.shop`;
+};
+function calcCommission(price, rate = DEFAULT_COMMISSION) {
+  const p = Math.max(0, Number(price || 0));
+  const r = Math.max(0, Math.min(100, Number(rate)));
+  const adminShare = Math.round(p * (r / 100) * 100) / 100;
+  const sellerNet = Math.round((p - adminShare) * 100) / 100;
+  return { price: p, rate: r, adminShare, sellerNet };
+}
+function orderSellerBreakdown(o) {
+  if (o.sellerSettlements && Object.keys(o.sellerSettlements).length) return o.sellerSettlements;
+  const map = {};
+  (o.items || []).forEach(it => {
+    if (!it.sellerId) return;
+    const rate = it.commissionRate ?? DEFAULT_COMMISSION;
+    const gross = Number(it.price || 0) * Number(it.qty || 0);
+    const adminShare = it.adminShare !== undefined ? Number(it.adminShare) : Math.round(gross * (rate / 100) * 100) / 100;
+    const sellerNet = it.sellerNet !== undefined ? Number(it.sellerNet) : Math.round((gross - adminShare) * 100) / 100;
+    if (!map[it.sellerId]) map[it.sellerId] = { sellerId: it.sellerId, sellerUsername: it.sellerUsername || 'Seller', gross: 0, adminShare: 0, sellerNet: 0, settled: false };
+    map[it.sellerId].gross = Math.round((map[it.sellerId].gross + gross) * 100) / 100;
+    map[it.sellerId].adminShare = Math.round((map[it.sellerId].adminShare + adminShare) * 100) / 100;
+    map[it.sellerId].sellerNet = Math.round((map[it.sellerId].sellerNet + sellerNet) * 100) / 100;
+  });
+  return map;
+}
+function effectiveProductFee(p, defaultFee) {
+  const def = Math.max(0, Number(defaultFee || 0));
+  if (p && p.deliveryFee !== undefined && p.deliveryFee !== null && p.deliveryFee !== '' && isFinite(Number(p.deliveryFee))) {
+    return Math.max(0, Math.round(Number(p.deliveryFee) * 100) / 100);
+  }
+  if (p && p.sellerId && p.sellerDeliveryFee !== undefined && p.sellerDeliveryFee !== null && p.sellerDeliveryFee !== '' && isFinite(Number(p.sellerDeliveryFee))) {
+    return Math.max(0, Math.round(Number(p.sellerDeliveryFee) * 100) / 100);
+  }
+  return Math.round(def * 100) / 100;
+}
+function cartDeliveryBreakdown(lines, defaultFee) {
+  if (!lines.length) return { total: 0, entries: [] };
+  const map = new Map();
+  lines.forEach(l => {
+    const p = l.p;
+    const sourceId = p.sellerId || 'admin';
+    const label = p.sellerId ? (p.sellerUsername || 'Seller') : 'NEENA Shop';
+    const fee = effectiveProductFee(p, defaultFee);
+    const prev = map.get(sourceId);
+    if (!prev || fee > prev.fee) map.set(sourceId, { sourceId, label, fee });
+  });
+  const entries = Array.from(map.values());
+  const total = Math.round(entries.reduce((s, e) => s + e.fee, 0) * 100) / 100;
+  return { total, entries };
+}
 
 const CATEGORIES = [
   { slug: 'phones', name: 'Phones', glyph: '📱' },
@@ -565,7 +645,8 @@ const SAMPLES = [
   ['Sandals (sample)', 'Shoes & bags', 95, 'Easy slip-on sandals with cushioned soles.']
 ].map(([name, category, price, description], i) => ({ id: 'sample-' + (i + 1), name, category, price, stock: 10, visible: true, description }));
 const STATUSES = ['Pending', 'Confirmed', 'Out for delivery', 'Delivered', 'Cancelled'];
-const TABS = ['Overview', 'Orders', 'Products', 'Customers', 'Reports', 'Settings'];
+const TABS = ['Overview', 'Orders', 'Products', 'Sellers', 'Messages', 'Customers', 'Reports', 'Settings'];
+const SELLER_TABS = ['Overview', 'Orders', 'Products', 'Messages', 'Payouts', 'Delivery fee'];
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -594,9 +675,17 @@ let cart = {};
 try { cart = JSON.parse(localStorage.getItem('akatiCart')) || {}; } catch {}
 let activeCat = '', searchQ = '', sortMode = 'default';
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
-let adminOrders = [], adminProducts = [], adminSettings = {}, adminErrors = [], adminFlash = '';
-let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null;
+let adminOrders = [], adminProducts = [], adminSellers = [], adminMessages = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
+let activeThreadSellerId = '', adminReplySubject = '', adminReplyBody = '';
+let oSearch = '', oStatus = '', oStatusOpen = false, oFrom = '', oTo = '', adminTimer = null, admProdFilter = 'all';
 let dlgOrderStatus = 'Pending', dlgOrderStatusOpen = false, dlgOrderStockDeducted = false;
+
+let activeSeller = null, verifiedSellerId = null, sellerTab = 'Overview', sellerMenuOpen = false;
+let sellerProducts = [], sellerOrders = [], sellerSettlements = [], sellerMessages = [], sellerReplyBody = '', sellerFlash = '', sellerErrs = [];
+let sLoginUser = '', sLoginPass = '', sLoginBusy = false, sOSearch = '', sOStatus = '', sOStatusOpen = false, sPSearch = '';
+
+const prodApprovalStatus = p => (p && (p.approvalStatus === 'pending' || p.approvalStatus === 'approved' || p.approvalStatus === 'rejected')) ? p.approvalStatus : 'approved';
+const isProdLive = p => p && p.visible !== false && prodApprovalStatus(p) === 'approved';
 const isDeductStatus = s => s === 'Out for delivery' || s === 'Delivered';
 function stockNoteText(alreadyDeducted, targetStatus) {
   if (alreadyDeducted) {
@@ -608,15 +697,31 @@ function stockNoteText(alreadyDeducted, targetStatus) {
     ? 'Saving this status will automatically deduct stock for this order.'
     : 'Stock deducts automatically when status changes to Out for delivery.';
 }
-async function adjustProductStock(productId, delta) {
+async function logStockEvent(evt) {
+  try {
+    const payload = { ...evt, createdAt: new Date().toISOString() };
+    const ref = await F.addDoc(F.collection(db, 'stockLogs'), payload);
+    return { ...payload, id: ref.id };
+  } catch { return null; }
+}
+async function adjustProductStock(productId, delta, meta = null) {
   const ref = F.doc(db, 'products', productId);
   const snap = await F.getDoc(ref);
   if (!snap.exists()) return null;
-  const cur = Math.max(0, Math.round(Number(snap.data().stock || 0)));
+  const pdata = snap.data();
+  const cur = Math.max(0, Math.round(Number(pdata.stock || 0)));
   const next = Math.max(0, cur + Math.round(delta));
   const applied = next - cur;
-  if (applied !== 0) await F.updateDoc(ref, { stock: next });
-  return { applied, newStock: next };
+  if (applied !== 0) {
+    const now = new Date().toISOString();
+    const upd = { stock: next };
+    if (meta && meta.actorName) { upd.lastStockBy = meta.actorName; upd.lastStockAt = now; upd.lastStockDelta = applied; }
+    await F.updateDoc(ref, upd);
+    if (meta && meta.actorName && meta.actorRole) {
+      await logStockEvent({ productId, productName: pdata.name || 'Product', sellerId: meta.sellerId ?? pdata.sellerId, actorName: meta.actorName, actorRole: meta.actorRole, previousStock: cur, newStock: next, delta: applied, note: meta.note || '' });
+    }
+  }
+  return { applied, newStock: next, previousStock: cur, productName: pdata.name || 'Product' };
 }
 function matchOrderProduct(item, list) {
   if (item.productId) {
@@ -688,7 +793,7 @@ function applySettingsToStore(refreshCatalog = false) {
 }
 
 function renderStorefront() {
-  const visible = products.filter(p => p.visible !== false);
+  const visible = products.filter(p => isProdLive(p));
   const counts = {};
   visible.forEach(p => { const s = slug(p.category); if (s) counts[s] = (counts[s] || 0) + 1; });
 
@@ -762,6 +867,7 @@ function openProductModal(id) {
   const p = products.find(x => x.id === id); if (!p) return;
   const inStock = Number(p.stock || 0) > 0;
   const left = Math.max(0, Number(p.stock || 0) - (cart[p.id] || 0));
+  const effFee = effectiveProductFee(p, feeNum());
   $('#pdp-modal').innerHTML = `<button type="button" class="icon-close" data-close="pdp-backdrop" aria-label="Close" style="position:absolute;right:12px;top:12px;z-index:2;background:#fff;border:1px solid var(--border)">×</button>
     <div class="pdp-grid">
       <div class="pdp-media">${validImg(p.image) ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : `<div class="card-fallback"><b style="font-size:48px">${esc((p.name || 'N')[0])}</b><span>${esc(p.category || 'NEENA')}</span></div>`}</div>
@@ -774,7 +880,7 @@ function openProductModal(id) {
         <div style="margin-top:8px">
           <button type="button" class="btn btn-primary btn-block" data-add="${esc(p.id)}" data-close-after="pdp-backdrop" ${(!inStock || left === 0) ? 'disabled' : ''}>${!inStock ? 'Sold out' : left === 0 ? 'Max available in bag' : 'Add to bag'}</button>
         </div>
-        <p style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)">Quality checked before dispatch · Delivery across Ghana · Pay on delivery</p>
+        <p style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)">Quality checked before dispatch · Delivery: <strong style="color:var(--ink)">${effFee === 0 ? 'Free' : money(effFee)}</strong> · Pay on delivery</p>
       </div>
     </div>`;
   showBack('pdp-backdrop');
@@ -783,7 +889,8 @@ function openProductModal(id) {
 function renderBag(orderConfirmedId = null, errMsg = '') {
   const lines = cartLines();
   const sub = lines.reduce((s, l) => s + l.qty * Number(l.p.price), 0);
-  const fee = feeNum();
+  const del = cartDeliveryBreakdown(lines, feeNum());
+  const fee = del.total;
   const total = sub + fee;
   const kept = {};
   $('#bag-modal').querySelectorAll('input,textarea').forEach(el => { if (el.name) kept[el.name] = el.value; });
@@ -812,20 +919,24 @@ function renderBag(orderConfirmedId = null, errMsg = '') {
     <div class="modal-body">
       ${lines.length === 0
         ? `<div style="text-align:center;padding:64px 16px"><h3 style="font-size:16px">Your bag is empty</h3><p style="font-size:14px;color:var(--muted);margin:6px 0 18px">Add items from the shop to place an order with cash on delivery.</p><button type="button" class="btn btn-primary" data-close="bag-backdrop">Browse products</button></div>`
-        : `<div>${lines.map(l => `<div class="bag-row">
+        : `<div>${lines.map(l => {
+            const pf = effectiveProductFee(l.p, feeNum());
+            return `<div class="bag-row">
             <div class="bag-thumb">${validImg(l.p.image) ? `<img src="${esc(l.p.image)}" alt="">` : esc((l.p.name || 'N')[0])}</div>
             <div style="flex:1;min-width:0">
               <div style="display:flex;justify-content:space-between;gap:8px"><strong style="font-size:14px">${esc(l.p.name)}</strong><button type="button" class="icon-close" data-rem="${esc(l.p.id)}" aria-label="Remove" style="width:24px;height:24px;font-size:15px">×</button></div>
-              <div style="font-size:12px;color:var(--muted)" class="tabular">${money(l.p.price)} each</div>
+              <div style="font-size:12px;color:var(--muted)" class="tabular">${money(l.p.price)} each${l.p.sellerId ? ` · ${esc(l.p.sellerUsername || 'Seller')} (Delivery: ${pf === 0 ? 'Free' : money(pf)})` : ''}</div>
               <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
                 <div class="qty-box"><button type="button" data-less="${esc(l.p.id)}" aria-label="Decrease">−</button><span class="tabular">${l.qty}</span><button type="button" data-add="${esc(l.p.id)}" ${l.qty >= l.p.stock ? 'disabled' : ''} aria-label="Increase">+</button></div>
                 <strong class="tabular" style="font-size:14px">${money(l.qty * Number(l.p.price))}</strong>
               </div>
             </div>
-          </div>`).join('')}</div>
+          </div>`;
+          }).join('')}</div>
           <div style="margin:18px 0">
             <div class="summary-row"><span>Subtotal</span><span class="tabular">${money(sub)}</span></div>
-            <div class="summary-row"><span>Delivery fee</span><span class="tabular">${money(fee)}</span></div>
+            <div class="summary-row"><span>Delivery fee</span><span class="tabular">${fee === 0 ? 'Free' : money(fee)}</span></div>
+            ${del.entries.length > 1 ? `<div style="border-left:2px solid var(--border);padding-left:10px;margin:4px 0 8px;display:grid;gap:3px;font-size:12px;color:var(--muted)">${del.entries.map(en => `<div style="display:flex;justify-content:space-between"><span>${esc(en.label)}</span><span class="tabular">${en.fee === 0 ? 'Free' : money(en.fee)}</span></div>`).join('')}</div>` : ''}
             <div class="summary-total"><span>Total (pay on delivery)</span><span class="tabular">${money(total)}</span></div>
           </div>
           <div style="border:1px solid #99f6e4;background:#f0fdfa;color:#134e4a;border-radius:6px;padding:12px 14px;font-size:12px;line-height:1.5;margin-bottom:16px">
@@ -958,14 +1069,41 @@ document.addEventListener('submit', async e => {
   const btn = $('#btn-place-order'); if (btn) { btn.disabled = true; btn.textContent = 'Placing order…'; }
   const customer = Object.fromEntries(new FormData(e.target));
   try {
+    const lines = cartLines();
+    const del = cartDeliveryBreakdown(lines, feeNum());
+    const items = lines.map(l => {
+      const unitPrice = Number(l.p.price || 0);
+      const gross = Math.round(unitPrice * l.qty * 100) / 100;
+      if (l.p.sellerId) {
+        const rate = l.p.commissionRate ?? DEFAULT_COMMISSION;
+        const split = calcCommission(gross, rate);
+        return { productId: l.p.id, name: l.p.name, qty: l.qty, price: unitPrice, sellerId: l.p.sellerId, sellerUsername: l.p.sellerUsername || 'Seller', commissionRate: rate, adminShare: split.adminShare, sellerNet: split.sellerNet };
+      }
+      return { productId: l.p.id, name: l.p.name, qty: l.qty, price: unitPrice };
+    });
+    const sellerSettlements = {};
+    items.forEach(it => {
+      if (!it.sellerId) return;
+      const g = Math.round(it.price * it.qty * 100) / 100;
+      if (!sellerSettlements[it.sellerId]) sellerSettlements[it.sellerId] = { sellerId: it.sellerId, sellerUsername: it.sellerUsername || 'Seller', gross: 0, adminShare: 0, sellerNet: 0, settled: false };
+      sellerSettlements[it.sellerId].gross = Math.round((sellerSettlements[it.sellerId].gross + g) * 100) / 100;
+      sellerSettlements[it.sellerId].adminShare = Math.round((sellerSettlements[it.sellerId].adminShare + Number(it.adminShare || 0)) * 100) / 100;
+      sellerSettlements[it.sellerId].sellerNet = Math.round((sellerSettlements[it.sellerId].sellerNet + Number(it.sellerNet || 0)) * 100) / 100;
+    });
+    del.entries.forEach(en => {
+      if (en.sourceId !== 'admin' && sellerSettlements[en.sourceId]) sellerSettlements[en.sourceId].deliveryFee = en.fee;
+    });
+    const sellerIds = Object.keys(sellerSettlements);
     const ref = F.doc(F.collection(db, 'orders'));
     await F.setDoc(ref, {
       createdAt: new Date().toISOString(),
       customer,
-      items: cartLines().map(l => ({ productId: l.p.id, name: l.p.name, qty: l.qty, price: Number(l.p.price) })),
-      deliveryFee: feeNum(),
+      items,
+      deliveryFee: del.total,
+      ...(del.entries.length ? { deliveryBreakdown: del.entries } : {}),
       status: 'Pending',
-      paid: false
+      paid: false,
+      ...(sellerIds.length ? { sellerIds, sellerSettlements } : {})
     });
     cart = {}; renderStorefront(); renderBag(ref.id);
   } catch (err) {
@@ -976,10 +1114,12 @@ document.addEventListener('submit', async e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (dlgOrderStatusOpen) { dlgOrderStatusOpen = false; updateDlgStatusUI(); return; }
-    ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop'].forEach(hideBack);
+    ['pdp-backdrop', 'bag-backdrop', 'track-backdrop', 'admin-dlg-backdrop', 'seller-dlg-backdrop'].forEach(hideBack);
     $('#mobile-nav').hidden = true;
     if (adminMenuOpen) { adminMenuOpen = false; if (location.hash.toLowerCase() === '#admin') renderAdmin(); }
+    if (sellerMenuOpen) { sellerMenuOpen = false; if (location.hash.toLowerCase() === '#seller') renderSeller(); }
     if (oStatusOpen) { oStatusOpen = false; updateStatusFilterUI(); }
+    if (sOStatusOpen) { sOStatusOpen = false; renderSeller(); }
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !$('#storefront-view').hidden) {
     e.preventDefault(); $('#shop').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#search-input').focus(), 180);
@@ -990,6 +1130,10 @@ document.addEventListener('mousedown', e => {
   if (oStatusOpen && !e.target.closest('#ao-status-wrap')) {
     oStatusOpen = false;
     updateStatusFilterUI();
+  }
+  if (sOStatusOpen && !e.target.closest('#so-status-wrap')) {
+    sOStatusOpen = false;
+    const menu = $('#so-status-menu'); if (menu) menu.remove();
   }
   if (dlgOrderStatusOpen && !e.target.closest('#dlg-status-wrap')) {
     dlgOrderStatusOpen = false;
@@ -1002,11 +1146,112 @@ async function loadAdminData() {
   await Promise.all([
     listCol('orders').then(d => adminOrders = d).catch(() => adminErrors.push('Could not load orders.')),
     listCol('products').then(d => adminProducts = d).catch(() => adminErrors.push('Could not load products.')),
-    F.getDoc(F.doc(db, 'settings', 'shop')).then(s => adminSettings = s.data() || {}).catch(() => adminErrors.push('Could not load settings.'))
+    F.getDoc(F.doc(db, 'settings', 'shop')).then(s => adminSettings = s.data() || {}).catch(() => adminErrors.push('Could not load settings.')),
+    listCol('sellers').then(d => adminSellers = d.sort((a, b) => (a.username || '').localeCompare(b.username || ''))).catch(() => {}),
+    listCol('stockLogs').then(d => adminStockLogs = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {}),
+    listCol('settlements').then(d => adminSettlements = d.sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt))).catch(() => {}),
+    listCol('messages').then(d => adminMessages = d.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))).catch(() => {})
   ]);
   if (adminProducts.length) { products = adminProducts; renderStorefront(); }
   settings = { ...settings, ...adminSettings }; applySettingsToStore(true);
   renderAdmin();
+}
+
+function computeAdminSellerStats() {
+  const bySeller = {};
+  adminSellers.forEach(s => { bySeller[s.id] = { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] }; });
+  adminProducts.forEach(p => {
+    if (!p.sellerId) return;
+    if (!bySeller[p.sellerId]) bySeller[p.sellerId] = { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
+    bySeller[p.sellerId].productsCount += 1;
+  });
+  let totalUnpaidShare = 0, totalSettledShare = 0, totalSellerGross = 0;
+  adminOrders.filter(o => (o.status || 'Pending') !== 'Cancelled').forEach(o => {
+    Object.values(orderSellerBreakdown(o)).forEach(en => {
+      if (!bySeller[en.sellerId]) bySeller[en.sellerId] = { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
+      bySeller[en.sellerId].grossSales += Number(en.gross || 0);
+      totalSellerGross += Number(en.gross || 0);
+      if (en.settled) {
+        bySeller[en.sellerId].settledShare += Number(en.adminShare || 0);
+        totalSettledShare += Number(en.adminShare || 0);
+      } else {
+        bySeller[en.sellerId].unpaidShare += Number(en.adminShare || 0);
+        totalUnpaidShare += Number(en.adminShare || 0);
+        bySeller[en.sellerId].unpaidOrderIds.push(o.id);
+      }
+    });
+  });
+  return { bySeller, totalUnpaidShare, totalSettledShare, totalSellerGross };
+}
+
+async function markMsgsRead(msgs, role) {
+  const unread = msgs.filter(m => role === 'admin' ? !m.readByAdmin : !m.readBySeller);
+  if (!unread.length) return;
+  const batch = F.writeBatch(db);
+  unread.forEach(m => batch.update(F.doc(db, 'messages', m.id), role === 'admin' ? { readByAdmin: true } : { readBySeller: true }));
+  await batch.commit().catch(() => {});
+}
+
+async function syncSellerDeliveryFeeToProducts(sellerId, normalizedFee) {
+  const snap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', sellerId)));
+  if (snap.empty) return;
+  const batch = F.writeBatch(db);
+  snap.docs.forEach(d => batch.update(d.ref, { sellerDeliveryFee: normalizedFee === null ? F.deleteField() : normalizedFee }));
+  await batch.commit().catch(() => {});
+}
+
+async function resolveActiveSeller(uid) {
+  const acctSnap = await F.getDoc(F.doc(db, 'sellerAccounts', uid));
+  if (acctSnap.exists()) {
+    const acct = acctSnap.data();
+    if (!acct || !acct.active || !acct.sellerId) return null;
+    const sSnap = await F.getDoc(F.doc(db, 'sellers', acct.sellerId));
+    if (!sSnap.exists()) return null;
+    const s = { ...sSnap.data(), id: sSnap.id };
+    return s.active ? s : null;
+  }
+  const direct = await F.getDoc(F.doc(db, 'sellers', uid));
+  if (!direct.exists()) return null;
+  const s = { ...direct.data(), id: direct.id };
+  return s.active ? s : null;
+}
+
+async function loadSellerData(s) {
+  sellerErrs = [];
+  await Promise.all([
+    F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id))).then(snap => {
+      sellerProducts = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    }).catch(() => sellerErrs.push('Could not load your products.')),
+    F.getDocs(F.query(F.collection(db, 'orders'), F.where('sellerIds', 'array-contains', s.id))).then(snap => {
+      sellerOrders = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }).catch(() => sellerErrs.push('Could not load your orders.')),
+    F.getDocs(F.query(F.collection(db, 'settlements'), F.where('sellerId', '==', s.id))).then(snap => {
+      sellerSettlements = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt));
+    }).catch(() => {}),
+    F.getDocs(F.query(F.collection(db, 'messages'), F.where('sellerId', '==', s.id))).then(snap => {
+      sellerMessages = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }).catch(() => {}),
+    F.getDoc(F.doc(db, 'settings', 'shop')).then(sn => { if (sn.data()) settings = { ...settings, ...sn.data() }; }).catch(() => {})
+  ]);
+  renderSeller();
+}
+
+function sellerOrderMetrics(o, s) {
+  const items = (o.items || []).filter(i => i.sellerId === s.id);
+  const bd = orderSellerBreakdown(o)[s.id];
+  const qty = items.reduce((sum, i) => sum + Number(i.qty || 0), 0);
+  const fbGross = items.reduce((sum, i) => sum + Number(i.qty || 0) * Number(i.price || 0), 0);
+  const split = calcCommission(fbGross, s.commissionRate ?? DEFAULT_COMMISSION);
+  const delEntry = (o.deliveryBreakdown || []).find(en => en.sourceId === s.id);
+  return {
+    items, qty,
+    gross: bd ? Number(bd.gross) : split.price,
+    adminShare: bd ? Number(bd.adminShare) : split.adminShare,
+    sellerNet: bd ? Number(bd.sellerNet) : split.sellerNet,
+    sellerDeliveryFee: delEntry !== undefined ? delEntry.fee : bd?.deliveryFee,
+    settled: Boolean(bd?.settled),
+    settledAt: bd?.settledAt
+  };
 }
 
 function filteredAdminOrders() {
@@ -1023,8 +1268,10 @@ function ordersTableHtml(list, empty) {
   return `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Total</th><th>Status</th><th>Paid</th><th class="num">Action</th></tr></thead><tbody>
     ${list.map(o => {
       const c = o.customer || {}, st = o.status || 'Pending';
+      const bd = Object.values(orderSellerBreakdown(o));
+      const sellerTag = bd.length ? `<div style="margin-top:4px"><span class="badge badge-teal">${esc(bd.map(x => x.sellerUsername).join(', '))} · <span style="color:${bd.some(x => !x.settled) ? '#b45309' : '#047857'}">${bd.some(x => !x.settled) ? 'Share unpaid' : 'Share paid'}</span></span></div>` : '';
       return `<tr>
-        <td><div style="font-family:monospace;font-size:12px;font-weight:600">${esc(o.id)}</div><div style="font-size:12px;color:var(--muted)" class="tabular">${day(o.createdAt)}</div></td>
+        <td><div style="font-family:monospace;font-size:12px;font-weight:600">${esc(o.id)}</div><div style="font-size:12px;color:var(--muted)" class="tabular">${day(o.createdAt)}</div>${sellerTag}</td>
         <td><div style="font-weight:500">${esc(c.name || '—')}</div><div style="font-size:12px;color:var(--muted)" class="tabular">${esc(c.phone)} ${c.town ? '· ' + esc(c.town) : ''}</div></td>
         <td class="num tabular" style="font-weight:600;white-space:nowrap">${money(orderTotal(o))}</td>
         <td style="font-size:12px;font-weight:600;color:${statusColor(st)};white-space:nowrap"><span class="status-dot" style="background:${statusColor(st)}"></span>${esc(st)}</td>
@@ -1089,17 +1336,28 @@ function renderAdmin(loginErr = '') {
   const lowThresh = Number(adminSettings.lowStock ?? 3);
   const lowItems = adminProducts.filter(p => Number(p.stock || 0) <= lowThresh);
   const sum = arr => arr.reduce((s, o) => s + orderTotal(o), 0);
+  const sStats = computeAdminSellerStats();
+  const unreadAdminMsgs = adminMessages.filter(m => !m.readByAdmin).length;
+  const pendingProds = adminProducts.filter(p => prodApprovalStatus(p) === 'pending');
 
   let body = '';
   if (adminTab === 'Overview') {
-    body = `<div class="stat-grid">
+    const recentSellerLogs = adminStockLogs.filter(l => l.actorRole === 'seller').slice(0, 5);
+    body = `${pendingProds.length ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><strong>${pendingProds.length} product${pendingProds.length === 1 ? '' : 's'} waiting for approval</strong><div style="font-size:12px;color:#b45309;margin-top:2px">Seller uploads stay hidden from customers until you approve them.</div></div><button type="button" class="btn btn-sm" style="background:#78350f;color:#fff" data-adm-go-pending>Review products</button></div>` : ''}
+    <div class="stat-grid-4">
       <div class="stat-card"><small>Orders today</small><strong class="tabular">${adminOrders.filter(o => day(o.createdAt) === today).length}</strong></div>
       <div class="stat-card"><small>Waiting to confirm</small><strong class="tabular">${pending.length}</strong></div>
       <div class="stat-card"><small>Out for delivery</small><strong class="tabular">${adminOrders.filter(o => o.status === 'Out for delivery').length}</strong></div>
       <div class="stat-card"><small>Money collected</small><strong class="tabular">${money(sum(live.filter(o => o.paid)))}</strong></div>
       <div class="stat-card"><small>Still to collect</small><strong class="tabular">${money(sum(live.filter(o => !o.paid)))}</strong></div>
       <div class="stat-card"><small>Low or out of stock</small><strong class="tabular">${lowItems.length}</strong></div>
+      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:${sStats.totalUnpaidShare > 0 ? '#92400e' : 'inherit'}">${money(sStats.totalUnpaidShare)}</strong></div>
+      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(sStats.totalSettledShare)}</strong></div>
     </div>
+    ${recentSellerLogs.length ? `<div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 10px"><h2 style="font-size:16px">Recent seller stock updates</h2><button type="button" class="btn btn-outline btn-sm" data-adm-tab="Sellers">View sellers</button></div>
+      <div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Seller</th><th>Product</th><th class="num">Change</th><th class="num">New stock</th><th class="num">Date</th></tr></thead><tbody>
+      ${recentSellerLogs.map(l => `<tr><td style="font-weight:600;color:#115e59">${esc(l.actorName)}</td><td>${esc(l.productName)}</td><td class="num tabular" style="font-weight:600;color:${l.delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${l.delta >= 0 ? '+' : ''}${l.delta}</td><td class="num tabular">${esc(l.newStock)}</td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(l.createdAt)}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
     <h2 style="font-size:16px;margin-bottom:10px">Needs action</h2>${ordersTableHtml(pending, 'No pending orders waiting for confirmation.')}
     <h2 style="font-size:16px;margin:24px 0 10px">Restock alerts</h2>
     ${lowItems.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th></tr></thead><tbody>${lowItems.map(p => `<tr><td>${esc(p.name)}</td><td class="num tabular" style="font-weight:600;color:${p.stock == 0 ? 'var(--danger)' : 'var(--warn)'}">${esc(p.stock)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock levels look healthy.</p></div>`}`;
@@ -1112,16 +1370,143 @@ function renderAdmin(loginErr = '') {
       <button type="button" class="btn btn-outline" data-adm-csv>Download CSV</button>
     </div><div id="ao-list">${ordersTableHtml(filteredAdminOrders(), 'No orders match your filters.')}</div>`;
   } else if (adminTab === 'Products') {
-    body = `<div class="admin-bar"><button type="button" class="btn btn-primary" data-adm-prod="">+ Add product</button><button type="button" class="btn btn-outline" data-adm-seed>Add sample items</button></div>
-    ${adminProducts.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Stock</th><th>In shop</th><th class="num">Actions</th></tr></thead><tbody>
-      ${adminProducts.map(p => `<tr>
-        <td><strong>${esc(p.name)}</strong></td><td>${esc(p.category || '—')}</td>
-        <td class="num tabular" style="white-space:nowrap">${money(p.price)}</td>
-        <td class="num tabular" style="color:${p.stock == 0 ? 'var(--danger)' : p.stock <= lowThresh ? 'var(--warn)' : 'inherit'}">${esc(p.stock)}</td>
-        <td style="font-size:13px">${p.visible === false ? 'Hidden' : 'Shown'}</td>
-        <td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-adm-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-adm-del="${esc(p.id)}">Delete</button></td>
-      </tr>`).join('')}
-    </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>No products yet. Add your first product to begin.</p></div>`}`;
+    const approvedCnt = adminProducts.filter(p => prodApprovalStatus(p) === 'approved').length;
+    const rejectedCnt = adminProducts.filter(p => prodApprovalStatus(p) === 'rejected').length;
+    const ord = { pending: 0, rejected: 1, approved: 2 };
+    const prodList = admProdFilter === 'all'
+      ? [...adminProducts].sort((a, b) => ord[prodApprovalStatus(a)] - ord[prodApprovalStatus(b)])
+      : adminProducts.filter(p => prodApprovalStatus(p) === admProdFilter);
+    body = `<div class="admin-bar" style="justify-content:space-between;flex-wrap:wrap">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-primary" data-adm-prod="">+ Add product</button><button type="button" class="btn btn-outline" data-adm-seed>Add sample items</button></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${[['all', `All (${adminProducts.length})`], ['pending', `Pending (${pendingProds.length})`], ['approved', `Approved (${approvedCnt})`], ['rejected', `Rejected (${rejectedCnt})`]].map(([id, lbl]) => `<button type="button" class="btn btn-sm ${admProdFilter === id ? 'btn-primary' : 'btn-outline'}" ${id === 'pending' && pendingProds.length && admProdFilter !== 'pending' ? 'style="border-color:#fcd34d;background:#fffbeb;color:#92400e"' : ''} data-adm-ap-filter="${id}">${lbl}</button>`).join('')}
+      </div>
+    </div>
+    ${prodList.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Added by</th><th>Category</th><th class="num">Price</th><th class="num">Admin earns</th><th class="num">Stock</th><th>Status</th><th class="num">Actions</th></tr></thead><tbody>
+      ${prodList.map(p => {
+        const isSP = Boolean(p.sellerId);
+        const rate = p.commissionRate ?? DEFAULT_COMMISSION;
+        const split = calcCommission(p.price, rate);
+        const ap = prodApprovalStatus(p);
+        const stHtml = ap === 'pending'
+          ? `<span class="badge badge-amber">Pending approval</span>`
+          : ap === 'rejected'
+          ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:180px">${esc(p.rejectionReason)}</div>` : ''}</div>`
+          : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Approved · Hidden' : 'Approved · Shown'}</span>`;
+        return `<tr${ap === 'pending' ? ' style="background:#fffbeb4d"' : ''}>
+          <td><strong>${esc(p.name)}</strong></td>
+          <td>${isSP ? `<span class="badge badge-teal">${esc(p.sellerUsername || 'Seller')}</span>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">Stock by ${esc(p.lastStockBy)}${p.lastStockDelta !== undefined ? ` (${p.lastStockDelta >= 0 ? '+' : ''}${p.lastStockDelta})` : ''}</div>` : ''}` : `<span style="font-size:12px;color:var(--muted)">Admin</span>`}</td>
+          <td>${esc(p.category || '—')}</td>
+          <td class="num tabular" style="white-space:nowrap">${money(p.price)}</td>
+          <td class="num tabular" style="font-size:12px;white-space:nowrap">${isSP ? `<strong style="color:#115e59">${money(split.adminShare)}</strong> <span style="color:var(--muted)">(${rate}%)</span>` : `<span style="color:var(--muted)">100%</span>`}</td>
+          <td class="num tabular" style="color:${p.stock == 0 ? 'var(--danger)' : p.stock <= lowThresh ? 'var(--warn)' : 'inherit'}">${esc(p.stock)}</td>
+          <td>${stHtml}</td>
+          <td class="num" style="white-space:nowrap">${ap !== 'approved' ? `<button type="button" class="btn btn-sm" style="background:#047857;color:#fff;margin-right:4px" data-adm-approve="${esc(p.id)}">Approve</button>` : ''}${(ap === 'pending' || (ap === 'approved' && isSP)) ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:4px" data-adm-reject="${esc(p.id)}">Reject</button>` : ''}<button type="button" class="btn btn-teal btn-sm" data-adm-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-adm-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-adm-del="${esc(p.id)}">Delete</button></td>
+        </tr>`;
+      }).join('')}
+    </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>${adminProducts.length ? `No ${esc(admProdFilter)} products right now.` : 'No products yet. Add your first product to begin.'}</p></div>`}`;
+  } else if (adminTab === 'Sellers') {
+    body = `<div class="admin-bar" style="justify-content:space-between">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-primary" data-adm-seller="">+ Add seller</button>
+        <button type="button" class="btn btn-outline" data-adm-comm-csv>Export CSV</button>
+        <button type="button" class="btn btn-teal" data-adm-msg-dlg="all" ${adminSellers.length ? '' : 'disabled'}>Message sellers</button>
+      </div>
+      <span style="font-size:12px;color:var(--muted)">Sellers sign in by adding <code style="font-family:monospace;font-weight:700;color:var(--ink)">#seller</code> to your domain URL.</span>
+    </div>
+    <div class="stat-grid-4">
+      <div class="stat-card"><small>Active sellers</small><strong class="tabular">${adminSellers.filter(s => s.active).length}</strong></div>
+      <div class="stat-card"><small>Total seller sales</small><strong class="tabular">${money(sStats.totalSellerGross)}</strong></div>
+      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:#92400e">${money(sStats.totalUnpaidShare)}</strong></div>
+      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(sStats.totalSettledShare)}</strong></div>
+    </div>
+    ${adminSellers.length ? `<div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Seller</th><th>Status</th><th class="num">Rate</th><th class="num">Delivery</th><th class="num">Products</th><th class="num">Sales</th><th class="num">Share (unpaid)</th><th class="num">Share (paid)</th><th class="num">Actions</th></tr></thead><tbody>
+      ${adminSellers.map(s => {
+        const st = sStats.bySeller[s.id] || { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
+        const delText = s.deliveryFee === undefined || s.deliveryFee === null ? '<span style="color:var(--muted)">Default</span>' : Number(s.deliveryFee) === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(s.deliveryFee);
+        return `<tr>
+          <td><strong>${esc(s.username)}</strong>${s.phone ? `<div style="font-size:12px;color:var(--muted);margin-top:2px" class="tabular"><a href="tel:${esc(s.phone)}" style="color:var(--accent)">${esc(s.phone)}</a> · <a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a></div>` : ''}</td>
+          <td><span style="font-size:12px;font-weight:600;color:${s.active ? 'var(--ok)' : 'var(--muted)'}"><span class="status-dot" style="background:${s.active ? '#10b981' : '#94a3b8'}"></span>${s.active ? 'Active' : 'Suspended'}</span></td>
+          <td class="num tabular">${esc(s.commissionRate ?? DEFAULT_COMMISSION)}%</td>
+          <td class="num tabular" style="font-size:12px;white-space:nowrap">${delText}</td>
+          <td class="num tabular">${st.productsCount}</td>
+          <td class="num tabular" style="font-weight:600;white-space:nowrap">${money(st.grossSales)}</td>
+          <td class="num tabular" style="font-weight:700;color:#b45309;white-space:nowrap">${money(st.unpaidShare)}</td>
+          <td class="num tabular" style="color:var(--ok);white-space:nowrap">${money(st.settledShare)}</td>
+          <td class="num" style="white-space:nowrap">
+            ${st.unpaidShare > 0 ? `<button type="button" class="btn btn-teal btn-sm" data-adm-settle="${esc(s.id)}" style="margin-right:4px">Mark paid</button>` : ''}
+            <button type="button" class="btn btn-teal btn-sm" data-adm-msg-dlg="${esc(s.id)}" style="margin-right:4px">Message</button>
+            <button type="button" class="btn btn-outline btn-sm" data-adm-seller="${esc(s.id)}" style="margin-right:4px">Edit</button>
+            <button type="button" class="btn btn-outline btn-sm" data-adm-seller-toggle="${esc(s.id)}" style="margin-right:4px">${s.active ? 'Suspend' : 'Activate'}</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" data-adm-seller-del="${esc(s.id)}">Delete</button>
+          </td>
+        </tr>`;
+      }).join('')}
+    </tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:24px"><p>No sellers yet. Click <strong>+ Add seller</strong> to create a seller account.</p></div>`}
+    <div class="two-col">
+      <div><h2 style="font-size:16px;margin-bottom:10px">Stock activity log</h2>
+        ${adminStockLogs.length ? `<div class="table-wrap"><table><thead><tr><th>By</th><th>Product</th><th class="num">Delta</th><th class="num">Date</th></tr></thead><tbody>${adminStockLogs.slice(0, 20).map(l => `<tr><td style="font-size:12px;font-weight:600;color:${l.actorRole === 'seller' ? '#115e59' : 'var(--muted)'}">${esc(l.actorName)}</td><td><strong>${esc(l.productName)}</strong>${l.note ? `<div style="font-size:11px;color:var(--muted)">${esc(l.note)}</div>` : ''}</td><td class="num tabular" style="white-space:nowrap"><span style="font-weight:700;color:${l.delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${l.delta >= 0 ? '+' : ''}${l.delta}</span> <span style="font-size:11px;color:var(--muted)">(${esc(l.newStock)})</span></td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(l.createdAt)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Stock updates appear here.</p></div>`}
+      </div>
+      <div><h2 style="font-size:16px;margin-bottom:10px">Settlement history</h2>
+        ${adminSettlements.length ? `<div class="table-wrap"><table><thead><tr><th>Seller</th><th class="num">Amount</th><th class="num">Orders</th><th class="num">Date</th></tr></thead><tbody>${adminSettlements.slice(0, 20).map(r => `<tr><td><strong>${esc(r.sellerUsername)}</strong>${r.note ? `<div style="font-size:11px;color:var(--muted)">${esc(r.note)}</div>` : ''}</td><td class="num tabular" style="font-weight:700;color:var(--ok)">${money(r.amount)}</td><td class="num tabular">${(r.orderIds || []).length}</td><td class="num tabular" style="font-size:12px;color:var(--muted)">${day(r.settledAt)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:28px"><p>Settled payments appear here.</p></div>`}
+      </div>
+    </div>`;
+  } else if (adminTab === 'Messages') {
+    const threadIds = [...new Set([...adminMessages.map(m => m.sellerId), ...adminSellers.map(s => s.id)])];
+    const resolvedId = activeThreadSellerId && threadIds.includes(activeThreadSellerId) ? activeThreadSellerId : (threadIds[0] || '');
+    activeThreadSellerId = resolvedId;
+    const threadSeller = adminSellers.find(x => x.id === resolvedId);
+    const threadMsgs = adminMessages.filter(m => m.sellerId === resolvedId).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    body = `<div class="admin-bar" style="justify-content:space-between">
+      <div><h2 style="font-size:18px;margin-bottom:2px">Seller messages ${unreadAdminMsgs ? `<span class="badge badge-amber">${unreadAdminMsgs} unread</span>` : ''}</h2><p style="font-size:12px;color:var(--muted)">Send direct messages to any seller or broadcast to all active sellers. Replies appear here.</p></div>
+      <button type="button" class="btn btn-primary btn-sm" data-adm-msg-dlg="${esc(resolvedId || 'all')}" ${adminSellers.length ? '' : 'disabled'}>New message</button>
+    </div>
+    ${threadIds.length ? `<div class="two-col" style="grid-template-columns:minmax(220px,300px) 1fr;align-items:start">
+      <div class="table-wrap" style="padding:0">
+        <div style="padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--border);font-size:12px;font-weight:600;color:var(--muted)">Sellers (${threadIds.length})</div>
+        ${threadIds.map(sid => {
+          const s = adminSellers.find(x => x.id === sid);
+          const list = adminMessages.filter(m => m.sellerId === sid);
+          const latest = list[0];
+          const unread = list.filter(m => !m.readByAdmin).length;
+          const active = sid === resolvedId;
+          return `<button type="button" data-adm-thread="${esc(sid)}" style="width:100%;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:12px 14px;text-align:left;border:0;border-bottom:1px solid #f1f5f9;background:${active ? 'var(--ink)' : '#fff'};color:${active ? '#fff' : 'var(--ink)'}">
+            <div style="min-width:0"><div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s?.username || latest?.sellerUsername || 'Seller')}</div>
+            <div style="font-size:12px;color:${active ? '#cbd5e1' : 'var(--muted)'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px">${latest ? esc((latest.senderRole === 'admin' ? 'You: ' : '') + latest.body) : 'No messages yet'}</div></div>
+            ${unread ? `<span class="badge badge-amber">${unread}</span>` : ''}
+          </button>`;
+        }).join('')}
+      </div>
+      <div class="panel" style="margin:0;padding:0;overflow:hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border)">
+          <div><strong>${esc(threadSeller?.username || threadMsgs[0]?.sellerUsername || 'Seller')}</strong><div style="font-size:11px;color:var(--muted)">${threadSeller ? (threadSeller.active ? 'Active seller' : 'Suspended seller') : 'Removed seller'}</div></div>
+          <button type="button" class="btn btn-outline btn-sm" data-adm-msg-dlg="all">Broadcast to all</button>
+        </div>
+        <div style="padding:16px;max-height:360px;overflow-y:auto;display:grid;gap:10px;background:#f8fafc">
+          ${threadMsgs.length ? threadMsgs.map(m => {
+            const isAdm = m.senderRole === 'admin';
+            return `<div style="display:flex;justify-content:${isAdm ? 'flex-end' : 'flex-start'}">
+              <div style="max-width:85%;padding:10px 14px;border-radius:8px;border:1px solid ${isAdm ? '#0f172a' : 'var(--border)'};background:${isAdm ? '#0f172a' : '#fff'};color:${isAdm ? '#fff' : 'var(--ink)'};font-size:13px">
+                <div style="display:flex;justify-content:space-between;gap:12px;font-size:11px;margin-bottom:4px">
+                  <strong style="color:${isAdm ? '#5eead4' : '#0f766e'}">${isAdm ? 'Admin' : esc(m.senderName)}</strong>
+                  <span style="color:#94a3b8" class="tabular">${day(m.createdAt)} ${isAdm ? `· <button type="button" data-adm-msg-del="${esc(m.id)}" style="border:0;background:none;color:#fca5a5;font-size:11px;padding:0;cursor:pointer">Delete</button>` : ''}</span>
+                </div>
+                ${m.subject ? `<div style="font-weight:700;font-size:12px;margin-bottom:3px">${esc(m.subject)}</div>` : ''}
+                <div style="white-space:pre-wrap;word-break:break-word;line-height:1.45">${esc(m.body)}</div>
+                ${isAdm ? `<div style="font-size:10px;color:#94a3b8;text-align:right;margin-top:4px">${m.readBySeller ? 'Read by seller' : 'Unread'}</div>` : ''}
+              </div>
+            </div>`;
+          }).join('') : `<p style="text-align:center;color:var(--muted);padding:32px 12px;font-size:13px">No messages with this seller yet.</p>`}
+        </div>
+        <form id="adm-reply-form" style="padding:12px 14px;border-top:1px solid var(--border);background:#fff;display:grid;gap:8px">
+          <input class="input" name="subject" maxlength="120" placeholder="Subject (optional)" value="${esc(adminReplySubject)}" style="height:36px;font-size:12px">
+          <div style="display:flex;gap:8px">
+            <textarea class="textarea" name="body" rows="2" maxlength="2000" required placeholder="Write a message to ${esc(threadSeller?.username || 'this seller')}…" style="flex:1;min-height:52px">${esc(adminReplyBody)}</textarea>
+            <button type="submit" class="btn btn-primary" style="align-self:stretch">Send</button>
+          </div>
+        </form>
+      </div>
+    </div>` : `<div class="empty-state" style="margin-top:0"><p>Add a seller first under <strong>Sellers</strong> to start sending messages.</p></div>`}`;
   } else if (adminTab === 'Customers') {
     const map = {};
     adminOrders.forEach(o => { const c = o.customer || {}; const k = phoneWA(c.phone) || c.name || o.id; (map[k] ||= { ...c, list: [] }).list.push(o); });
@@ -1167,7 +1552,7 @@ function renderAdmin(loginErr = '') {
         <button type="button" class="icon-close" data-adm-menu-close aria-label="Close menu">×</button>
       </div>
       <nav class="admin-nav">
-        ${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : ''}</button>`).join('')}
+        ${TABS.map(t => `<button type="button" data-adm-tab="${t}" class="${t === adminTab ? 'active' : ''}"><span>${t}</span>${t === 'Orders' && pending.length ? `<small class="tabular">${pending.length}</small>` : t === 'Products' && pendingProds.length ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${pendingProds.length}</small>` : t === 'Sellers' && sStats.totalUnpaidShare > 0 ? `<small class="tabular" style="font-size:11px;color:${t === adminTab ? '#fcd34d' : '#b45309'}">${money(sStats.totalUnpaidShare)}</small>` : t === 'Messages' && unreadAdminMsgs > 0 ? `<small class="tabular" style="color:${t === adminTab ? '#fcd34d' : '#b45309'}">${unreadAdminMsgs}</small>` : ''}</button>`).join('')}
         <div class="admin-nav-sep"></div>
         <button type="button" data-adm-signout style="color:var(--danger)"><span>Sign out</span></button>
       </nav>
@@ -1183,7 +1568,7 @@ function renderAdmin(loginErr = '') {
     <div class="admin-main">
       <header class="admin-topbar no-print">
         <div class="admin-topbar-l">
-          <button type="button" class="adm-burger" data-adm-menu-open aria-label="Open admin menu" aria-expanded="${adminMenuOpen}">☰${pending.length ? '<span class="adm-burger-dot" aria-hidden="true"></span>' : ''}</button>
+          <button type="button" class="adm-burger" data-adm-menu-open aria-label="Open admin menu" aria-expanded="${adminMenuOpen}">☰${(pending.length || pendingProds.length || unreadAdminMsgs) ? '<span class="adm-burger-dot" aria-hidden="true"></span>' : ''}</button>
           <span class="wordmark" style="font-size:15px"><svg class="brand-mark" width="24" height="24" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-ah" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-ah)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-ah)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span>
           <span style="color:#cbd5e1">/</span>
           <h1 style="font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${adminTab}</h1>
@@ -1230,6 +1615,10 @@ function openOrderDlg(o) {
   dlgOrderStatus = st;
   dlgOrderStatusOpen = false;
   dlgOrderStockDeducted = Boolean(o.stockDeducted);
+  const bdList = Object.values(orderSellerBreakdown(o));
+  const delRows = (o.deliveryBreakdown && o.deliveryBreakdown.length)
+    ? o.deliveryBreakdown.map(en => `<tr><td colspan="2" style="color:var(--muted);font-size:12px">Delivery fee (${esc(en.label)})</td><td class="num tabular" style="font-size:12px">${Number(en.fee) === 0 ? 'Free' : money(en.fee)}</td></tr>`).join('')
+    : `<tr><td colspan="2" style="color:var(--muted);font-size:12px">Delivery fee</td><td class="num tabular" style="font-size:12px">${money(o.deliveryFee || 0)}</td></tr>`;
   const waMsg = encodeURIComponent(`Hello ${c.name || ''}, this is NEENA about order ${o.id} (${money(total)}): ${st}.`);
   $('#admin-dlg').innerHTML = `<div class="modal-head no-print"><div><h2>Order ${esc(o.id)}</h2><small style="color:var(--muted)">${readableDate(o.createdAt)}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
     <form class="modal-body" id="adm-order-form" data-id="${esc(o.id)}">
@@ -1239,10 +1628,17 @@ function openOrderDlg(o) {
       </div>
       ${c.phone ? `<div class="no-print" style="display:flex;gap:8px;margin-bottom:14px"><a class="btn btn-outline btn-sm" href="tel:${esc(c.phone)}">Call customer</a><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/${phoneWA(c.phone)}?text=${waMsg}">WhatsApp</a></div>` : ''}
       <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>
-        ${(o.items || []).map(i => `<tr><td>${esc(i.name)}</td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`).join('')}
-        <tr><td colspan="2" style="color:var(--muted);font-size:12px">Delivery fee</td><td class="num tabular" style="font-size:12px">${money(o.deliveryFee || 0)}</td></tr>
+        ${(o.items || []).map(i => `<tr><td>${esc(i.name)}${i.sellerUsername ? `<div style="font-size:11px;color:#0f766e;margin-top:2px">Seller: ${esc(i.sellerUsername)}${i.adminShare !== undefined ? ` · Admin ${esc(i.commissionRate ?? DEFAULT_COMMISSION)}% (${money(i.adminShare)})` : ''}</div>` : ''}</td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`).join('')}
+        ${delRows}
         <tr style="background:var(--surface)"><td colspan="2"><strong>Total</strong></td><td class="num tabular"><strong>${money(total)}</strong></td></tr>
       </tbody></table></div>
+      ${bdList.length ? `<div class="no-print" style="border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:12px;margin-bottom:14px;display:grid;gap:8px">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#475569">Admin share from sellers</div>
+        ${bdList.map(s => `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:#fff;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px">
+          <div><strong>${esc(s.sellerUsername)}</strong> · Share: <strong>${money(s.adminShare)}</strong> <span style="color:var(--muted)">(Seller keeps ${money(s.sellerNet)})</span></div>
+          <button type="button" class="btn btn-sm ${s.settled ? 'btn-teal' : 'btn-outline'}" data-toggle-order-settled="${esc(o.id)}|${esc(s.sellerId)}" style="${s.settled ? '' : 'border-color:#fde68a;background:#fffbeb;color:#92400e'}">${s.settled ? '✓ Paid / Settled' : 'Unpaid — mark paid'}</button>
+        </div>`).join('')}
+      </div>` : ''}
       <div class="no-print two-col">
         <div class="field"><label>Status</label><input type="hidden" name="status" id="dlg-order-status-input" value="${esc(st)}"><div class="status-pop-wrap" id="dlg-status-wrap">${dlgStatusHtml()}</div></div>
         <div class="field" style="display:flex;align-items:flex-end;padding-bottom:8px"><label style="display:flex;align-items:center;gap:8px;margin:0;font-size:14px;cursor:pointer"><input type="checkbox" name="paid" ${o.paid ? 'checked' : ''}> Cash collected</label></div>
@@ -1274,21 +1670,47 @@ function updateSpecHeader(cat) {
   }
 }
 
-function openProductDlg(p = null) {
+function updateSplitPreview() {
+  const box = $('#adm-split-box'); if (!box) return;
+  const price = Number($('#adm-prod-form [name="price"]')?.value || 0);
+  const rate = Number(box.dataset.rate || DEFAULT_COMMISSION);
+  if (price > 0) {
+    const sp = calcCommission(price, rate);
+    box.hidden = false;
+    box.innerHTML = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px"><span>Admin share (<strong>${sp.rate}%</strong>): <strong class="tabular">${money(sp.adminShare)}</strong></span><span>Seller receives (<strong>${100 - sp.rate}%</strong>): <strong class="tabular">${money(sp.sellerNet)}</strong></span></div>`;
+  } else box.hidden = true;
+}
+
+function openProductDlg(p = null, sellerCtx = null) {
   const item = p || { visible: true };
+  const ownerRole = sellerCtx ? 'seller' : 'admin';
+  const showSplit = Boolean(sellerCtx || item.sellerId);
+  const rate = sellerCtx ? (sellerCtx.commissionRate ?? DEFAULT_COMMISSION) : (item.commissionRate ?? DEFAULT_COMMISSION);
+  const fallbackFeeLabel = (sellerCtx && sellerCtx.deliveryFee !== undefined && sellerCtx.deliveryFee !== null)
+    ? `your seller fee (${money(sellerCtx.deliveryFee)})` : `store default (${money(feeNum())})`;
   const initialSpecs = (item.specs || []).filter(s => s && (s.label || s.value)).length
     ? item.specs.filter(s => s && (s.label || s.value))
     : getSpecTemplate(item.category).map(label => ({ label, value: '' }));
+  let sellerApBanner = '';
+  if (sellerCtx) {
+    const st = p ? prodApprovalStatus(p) : 'pending';
+    if (!p) sellerApBanner = `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;font-size:12px;margin-bottom:12px"><strong>Admin approval required:</strong> New products stay hidden from the shop until an admin approves them.</div>`;
+    else if (st === 'pending') sellerApBanner = `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;font-size:12px;margin-bottom:12px"><strong>Waiting for admin approval:</strong> This product is not visible to shoppers yet.</div>`;
+    else if (st === 'rejected') sellerApBanner = `<div class="alert alert-err" style="font-size:12px;margin-bottom:12px"><strong>Rejected by admin:</strong> Saving changes will resubmit this product for review.${p.rejectionReason ? `<div style="margin-top:4px">Reason: ${esc(p.rejectionReason)}</div>` : ''}</div>`;
+  }
   $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>${p ? 'Edit product' : 'Add product'}</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
-    <form class="modal-body" id="adm-prod-form" data-id="${esc(p?.id || '')}">
+    <form class="modal-body" id="adm-prod-form" data-id="${esc(p?.id || '')}" data-owner="${ownerRole}">
+      ${sellerApBanner}
       <div class="field"><label>Name</label><input class="input" name="name" required value="${esc(item.name || '')}"></div>
       <div class="two-col">
-        <div class="field"><label>Category</label><input class="input" name="category" id="adm-prod-cat" list="cat-list" value="${esc(item.category || '')}"><datalist id="cat-list">${getMergedCategories(adminSettings.customCategories).map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist></div>
+        <div class="field"><label>Category</label><input class="input" name="category" id="adm-prod-cat" list="cat-list" value="${esc(item.category || '')}"><datalist id="cat-list">${getMergedCategories(adminSettings.customCategories || settings.customCategories).map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist></div>
         <div class="two-col">
           <div class="field"><label>Price (GH₵)</label><input class="input tabular" name="price" type="number" min="0" step="any" required value="${esc(item.price ?? '')}"></div>
           <div class="field"><label>Stock</label><input class="input tabular" name="stock" type="number" min="0" step="1" required value="${esc(item.stock ?? '')}"></div>
         </div>
       </div>
+      <div class="field"><label>Delivery fee override (GH₵, optional)</label><input class="input tabular" name="deliveryFee" type="number" min="0" step="any" value="${item.deliveryFee !== undefined && item.deliveryFee !== null ? esc(item.deliveryFee) : ''}" placeholder="Leave blank to use ${esc(fallbackFeeLabel)}"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Enter 0 for free delivery on this item.</small></div>
+      ${showSplit ? `<div class="split-box" id="adm-split-box" data-rate="${esc(rate)}" hidden></div>` : ''}
       <div class="field"><label>Description</label><textarea class="textarea" name="description">${esc(item.description || '')}</textarea></div>
       <div class="spec-box">
         <div class="spec-box-head">
@@ -1313,12 +1735,78 @@ function openProductDlg(p = null) {
       </div>
       <div class="field"><label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" name="visible" ${item.visible !== false ? 'checked' : ''}> Show in shop</label></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
-        ${p ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:auto" data-adm-del="${esc(p.id)}">Delete</button>` : ''}
+        ${p && !sellerCtx ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:auto" data-adm-del="${esc(p.id)}">Delete</button>` : ''}
         <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
         <button type="submit" class="btn btn-primary btn-sm">Save product</button>
       </div>
     </form>`;
   updateSpecHeader(item.category || '');
+  updateSplitPreview();
+  showBack('admin-dlg-backdrop');
+}
+
+function openQuickStockDlg(p, mode = 'admin') {
+  const cur = Math.max(0, Math.round(Number(p.stock || 0)));
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>Update stock</h2><small style="color:var(--muted)">${esc(p.name)} (Current: ${cur})</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <form class="modal-body" id="adm-qstock-form" data-id="${esc(p.id)}" data-mode="${mode}">
+      <div class="field"><label>Action</label><select class="input" name="op"><option value="add">Add units (+)</option><option value="set">Set exact stock count</option></select></div>
+      <div class="field"><label>Quantity</label><input class="input tabular" name="amount" type="number" min="0" step="1" required value="1"></div>
+      <div class="field"><label>Note (optional)</label><input class="input" name="note" maxlength="120" placeholder="e.g. New shipment arrived"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">Save stock</button>
+      </div>
+    </form>`;
+  showBack('admin-dlg-backdrop');
+}
+
+function openSellerDlg(s = null) {
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>${s ? 'Edit seller' : 'Add seller'}</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <form class="modal-body" id="adm-seller-form" data-id="${esc(s?.id || '')}">
+      <div class="field"><label>Username</label><input class="input" name="username" required minlength="2" maxlength="32" value="${esc(s?.username || '')}" placeholder="e.g. ama_store"></div>
+      <div class="field"><label>${s ? 'New password (leave blank to keep current)' : 'Password (min 6 characters)'}</label><input class="input" name="password" type="password" ${s ? '' : 'required'} minlength="6" autocomplete="new-password" placeholder="${s ? 'Leave blank to keep existing' : 'At least 6 characters'}"></div>
+      <div class="two-col">
+        <div class="field"><label>Phone (optional)</label><input class="input tabular" name="phone" type="tel" value="${esc(s?.phone || '')}" placeholder="0240000000"></div>
+        <div class="field"><label>Admin share %</label><input class="input tabular" name="commissionRate" type="number" min="0" max="100" step="any" required value="${esc(s?.commissionRate ?? DEFAULT_COMMISSION)}"></div>
+      </div>
+      <div class="field"><label>Seller delivery fee (GH₵, optional)</label><input class="input tabular" name="deliveryFee" type="number" min="0" step="any" value="${s && s.deliveryFee !== undefined && s.deliveryFee !== null ? esc(s.deliveryFee) : ''}" placeholder="Leave blank to use store default (${esc(feeNum())})"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Enter 0 for free delivery on this seller's products.</small></div>
+      ${s ? `<div class="field"><label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Active account</label></div>` : ''}
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">${s ? 'Save seller' : 'Create seller'}</button>
+      </div>
+    </form>`;
+  showBack('admin-dlg-backdrop');
+}
+
+function openMsgDlg(targetId = 'all') {
+  const activeCount = adminSellers.filter(s => s.active).length;
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>Send message to seller</h2><small style="color:var(--muted)">Appears inside the seller's #seller dashboard.</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <form class="modal-body" id="adm-send-msg-form">
+      <div class="field"><label>Recipient</label><select class="input" name="targetId">
+        <option value="all" ${targetId === 'all' ? 'selected' : ''}>All active sellers (${activeCount})</option>
+        ${adminSellers.map(s => `<option value="${esc(s.id)}" ${targetId === s.id ? 'selected' : ''}>${esc(s.username)}${s.active ? '' : ' (suspended)'}</option>`).join('')}
+      </select></div>
+      <div class="field"><label>Subject (optional)</label><input class="input" name="subject" maxlength="120" placeholder="e.g. Restock reminder or payout update"></div>
+      <div class="field"><label>Message</label><textarea class="textarea" name="body" rows="4" required maxlength="2000" placeholder="Write your message here…"></textarea></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">Send message</button>
+      </div>
+    </form>`;
+  showBack('admin-dlg-backdrop');
+}
+
+function openSettleDlg(s, amt, orderIds) {
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Confirm admin share paid?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <form class="modal-body" id="adm-settle-form" data-id="${esc(s.id)}" data-amt="${esc(amt)}" data-oids="${esc(orderIds.join(','))}">
+      <p style="font-size:14px;color:#475569;margin-bottom:14px">Mark <strong>${money(amt)}</strong> from <strong>${esc(s.username)}</strong> across <strong>${orderIds.length}</strong> ${orderIds.length === 1 ? 'order' : 'orders'} as paid / settled.</p>
+      <div class="field"><label>Payment reference / note (optional)</label><input class="input" name="note" maxlength="120" placeholder="e.g. MoMo ref or cash"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
+        <button type="submit" class="btn btn-teal btn-sm">Mark as paid</button>
+      </div>
+    </form>`;
   showBack('admin-dlg-backdrop');
 }
 
@@ -1353,10 +1841,85 @@ $('#admin-view').addEventListener('click', async e => {
     return;
   }
   const t = e.target.closest('[data-adm-tab]'); if (t) { adminTab = t.dataset.admTab; adminFlash = ''; adminMenuOpen = false; oStatusOpen = false; renderAdmin(); return; }
+  if (e.target.closest('[data-adm-go-pending]')) { admProdFilter = 'pending'; adminTab = 'Products'; adminFlash = ''; renderAdmin(); return; }
+  const apF = e.target.closest('[data-adm-ap-filter]'); if (apF) { admProdFilter = apF.dataset.admApFilter; renderAdmin(); return; }
+  const apBtn = e.target.closest('[data-adm-approve]');
+  if (apBtn) {
+    const p = adminProducts.find(x => x.id === apBtn.dataset.admApprove); if (!p) return;
+    const now = new Date().toISOString();
+    await F.updateDoc(F.doc(db, 'products', p.id), { approvalStatus: 'approved', approvedAt: now, approvedBy: adminUser?.email || 'Admin', rejectedAt: F.deleteField(), rejectedBy: F.deleteField(), rejectionReason: F.deleteField() });
+    p.approvalStatus = 'approved'; p.approvedAt = now; p.approvedBy = adminUser?.email || 'Admin'; delete p.rejectedAt; delete p.rejectedBy; delete p.rejectionReason;
+    products = [...adminProducts];
+    adminFlash = `"${p.name}" approved and live in the shop.`; renderAdmin(); renderStorefront(); return;
+  }
+  const rjBtn = e.target.closest('[data-adm-reject]');
+  if (rjBtn) {
+    const p = adminProducts.find(x => x.id === rjBtn.dataset.admReject); if (!p) return;
+    $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Reject product?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+      <form class="modal-body" id="adm-reject-form" data-id="${esc(p.id)}">
+        <p style="font-size:13px;color:var(--muted);margin-bottom:14px"><strong>${esc(p.name)}</strong> will be hidden from the storefront until approved.</p>
+        <div class="field"><label>Reason for seller <span style="color:var(--danger)">*</span></label><textarea class="textarea" name="reason" rows="3" maxlength="300" required placeholder="e.g. Please upload a clearer photo or include specs.">${esc(p.rejectionReason || '')}</textarea><div id="adm-reject-err" style="font-size:12px;color:var(--danger);margin-top:4px" hidden></div></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:10px;border-top:1px solid var(--border)">
+          <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button>
+          <button type="submit" class="btn btn-danger btn-sm">Reject product</button>
+        </div>
+      </form>`;
+    showBack('admin-dlg-backdrop'); return;
+  }
   if (e.target.closest('[data-adm-refresh]')) { await loadAdminData(); return; }
   if (e.target.closest('[data-adm-signout]')) { adminMenuOpen = false; oStatusOpen = false; verifiedUid = null; isAdmin = false; adminUser = null; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-adm-order]'); if (oBtn) { const o = adminOrders.find(x => x.id === oBtn.dataset.admOrder); if (o) openOrderDlg(o); return; }
+  const qBtn = e.target.closest('[data-adm-qstock]'); if (qBtn) { const p = adminProducts.find(x => x.id === qBtn.dataset.admQstock); if (p) openQuickStockDlg(p, 'admin'); return; }
   const pBtn = e.target.closest('[data-adm-prod]'); if (pBtn) { openProductDlg(pBtn.dataset.admProd ? adminProducts.find(x => x.id === pBtn.dataset.admProd) : null); return; }
+  const sBtn = e.target.closest('[data-adm-seller]'); if (sBtn) { openSellerDlg(sBtn.dataset.admSeller ? adminSellers.find(x => x.id === sBtn.dataset.admSeller) : null); return; }
+  const mBtn = e.target.closest('[data-adm-msg-dlg]'); if (mBtn) { openMsgDlg(mBtn.dataset.admMsgDlg || 'all'); return; }
+  const thBtn = e.target.closest('[data-adm-thread]');
+  if (thBtn) {
+    activeThreadSellerId = thBtn.dataset.admThread;
+    const unread = adminMessages.filter(m => m.sellerId === activeThreadSellerId && !m.readByAdmin);
+    if (unread.length) {
+      adminMessages.forEach(m => { if (m.sellerId === activeThreadSellerId) m.readByAdmin = true; });
+      void markMsgsRead(unread, 'admin');
+    }
+    renderAdmin(); return;
+  }
+  const mdBtn = e.target.closest('[data-adm-msg-del]');
+  if (mdBtn) {
+    await F.deleteDoc(F.doc(db, 'messages', mdBtn.dataset.admMsgDel));
+    adminMessages = adminMessages.filter(m => m.id !== mdBtn.dataset.admMsgDel);
+    adminFlash = 'Message deleted.'; renderAdmin(); return;
+  }
+  const stgBtn = e.target.closest('[data-adm-seller-toggle]');
+  if (stgBtn) {
+    const s = adminSellers.find(x => x.id === stgBtn.dataset.admSellerToggle); if (!s) return;
+    const next = !s.active;
+    await F.updateDoc(F.doc(db, 'sellers', s.id), { active: next, updatedAt: new Date().toISOString() });
+    if (s.authUid) await F.setDoc(F.doc(db, 'sellerAccounts', s.authUid), { sellerId: s.id, active: next });
+    await F.setDoc(F.doc(db, 'sellerLookups', s.usernameKey), { authEmail: s.authEmail, active: next });
+    s.active = next; adminFlash = next ? `Seller "${s.username}" reactivated.` : `Seller "${s.username}" suspended.`; renderAdmin(); return;
+  }
+  const sdlBtn = e.target.closest('[data-adm-seller-del]');
+  if (sdlBtn) {
+    const s = adminSellers.find(x => x.id === sdlBtn.dataset.admSellerDel); if (!s) return;
+    $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Delete this seller?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+      <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px"><strong>${esc(s.username)}</strong> will lose access to #seller. Their past orders and products remain stored.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-adm-seller-del-ok="${esc(s.id)}">Delete seller</button></div></div>`;
+    showBack('admin-dlg-backdrop'); return;
+  }
+  const stlBtn = e.target.closest('[data-adm-settle]');
+  if (stlBtn) {
+    const s = adminSellers.find(x => x.id === stlBtn.dataset.admSettle); if (!s) return;
+    const st = computeAdminSellerStats().bySeller[s.id];
+    if (st && st.unpaidShare > 0) openSettleDlg(s, Math.round(st.unpaidShare * 100) / 100, st.unpaidOrderIds);
+    return;
+  }
+  if (e.target.closest('[data-adm-comm-csv]')) {
+    const sStats = computeAdminSellerStats();
+    const csv = '\ufeff' + [['Seller','Status','Admin Rate %','Delivery Fee','Products','Total Sales','Admin Share (Unpaid)','Admin Share (Settled)'],
+      ...adminSellers.map(s => { const st = sStats.bySeller[s.id] || { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0 }; return [s.username, s.active ? 'Active' : 'Suspended', s.commissionRate ?? DEFAULT_COMMISSION, s.deliveryFee ?? 'Default', st.productsCount, st.grossSales.toFixed(2), st.unpaidShare.toFixed(2), st.settledShare.toFixed(2)]; })]
+      .map(r => r.map(cellCsv).join(',')).join('\n');
+    downloadText('neena-seller-commissions.csv', csv); return;
+  }
   const dBtn = e.target.closest('[data-adm-del]');
   if (dBtn) {
     const p = adminProducts.find(x => x.id === dBtn.dataset.admDel); if (!p) return;
@@ -1376,7 +1939,7 @@ $('#admin-view').addEventListener('click', async e => {
     downloadText('neena-orders.csv', csv); return;
   }
   if (e.target.closest('[data-adm-backup]')) {
-    downloadText('neena-backup.json', JSON.stringify({ orders: adminOrders, products: adminProducts, settings: adminSettings }, null, 2));
+    downloadText('neena-backup.json', JSON.stringify({ orders: adminOrders, products: adminProducts, sellers: adminSellers, settings: adminSettings }, null, 2));
     return;
   }
   const rmCat = e.target.closest('[data-del-cat]');
@@ -1436,12 +1999,50 @@ $('#admin-dlg').addEventListener('click', async e => {
     updateSpecHeader($('#adm-prod-cat')?.value || '');
     return;
   }
+  const tglSet = e.target.closest('[data-toggle-order-settled]');
+  if (tglSet) {
+    const [oid, sid] = tglSet.dataset.toggleOrderSettled.split('|');
+    const o = adminOrders.find(x => x.id === oid); if (!o) return;
+    const bd = { ...orderSellerBreakdown(o) }; if (!bd[sid]) return;
+    const nextSettled = !bd[sid].settled;
+    const now = new Date().toISOString();
+    bd[sid] = { ...bd[sid], settled: nextSettled, settledAt: nextSettled ? now : '' };
+    await F.updateDoc(F.doc(db, 'orders', o.id), { sellerSettlements: bd });
+    o.sellerSettlements = bd;
+    if (nextSettled) {
+      const rec = { sellerId: sid, sellerUsername: bd[sid].sellerUsername, amount: bd[sid].adminShare, orderIds: [o.id], settledAt: now, note: `Order ${o.id}` };
+      const ref = await F.addDoc(F.collection(db, 'settlements'), rec);
+      adminSettlements.unshift({ ...rec, id: ref.id });
+    }
+    adminFlash = nextSettled ? `Admin share from ${bd[sid].sellerUsername} marked as paid.` : `Admin share from ${bd[sid].sellerUsername} marked unpaid.`;
+    openOrderDlg(o); renderAdmin(); return;
+  }
+  const sDelOk = e.target.closest('[data-adm-seller-del-ok]');
+  if (sDelOk) {
+    const s = adminSellers.find(x => x.id === sDelOk.dataset.admSellerDelOk);
+    if (s) {
+      if (s.authUid) await F.setDoc(F.doc(db, 'sellerAccounts', s.authUid), { sellerId: s.id, active: false }).catch(() => {});
+      await F.deleteDoc(F.doc(db, 'sellerLookups', s.usernameKey)).catch(() => {});
+      await F.deleteDoc(F.doc(db, 'sellers', s.id));
+      adminSellers = adminSellers.filter(x => x.id !== s.id);
+      adminFlash = `Seller "${s.username}" removed.`;
+    }
+    hideBack('admin-dlg-backdrop'); renderAdmin(); return;
+  }
   const ok = e.target.closest('[data-adm-del-ok]');
   if (ok) {
-    await F.deleteDoc(F.doc(db, 'products', ok.dataset.admDelOk));
-    adminProducts = adminProducts.filter(x => x.id !== ok.dataset.admDelOk);
-    products = adminProducts.length ? adminProducts : [...SAMPLES];
-    hideBack('admin-dlg-backdrop'); adminFlash = 'Product deleted.'; renderAdmin(); renderStorefront();
+    const pid = ok.dataset.admDelOk;
+    const isSellerMode = ok.dataset.mode === 'seller';
+    await F.deleteDoc(F.doc(db, 'products', pid));
+    if (isSellerMode) {
+      sellerProducts = sellerProducts.filter(x => x.id !== pid);
+      products = products.filter(x => x.id !== pid);
+      hideBack('admin-dlg-backdrop'); sellerFlash = 'Product deleted.'; renderSeller(); renderStorefront();
+    } else {
+      adminProducts = adminProducts.filter(x => x.id !== pid);
+      products = adminProducts.length ? adminProducts : [...SAMPLES];
+      hideBack('admin-dlg-backdrop'); adminFlash = 'Product deleted.'; renderAdmin(); renderStorefront();
+    }
   }
 });
 
@@ -1458,6 +2059,7 @@ $('#admin-dlg').addEventListener('change', async e => {
 });
 
 $('#admin-dlg').addEventListener('input', e => {
+  if (e.target.name === 'price' && e.target.closest('#adm-prod-form')) { updateSplitPreview(); return; }
   if (e.target.id === 'adm-prod-cat') {
     const cat = e.target.value;
     const box = $('#adm-spec-rows');
@@ -1483,6 +2085,8 @@ $('#admin-view').addEventListener('input', e => {
   const { id, name, value } = e.target;
   if (name === 'email' && e.target.closest('#admin-login-form')) { loginEmail = value; return; }
   if (name === 'password' && e.target.closest('#admin-login-form')) { loginPassword = value; return; }
+  if (name === 'subject' && e.target.closest('#adm-reply-form')) { adminReplySubject = value; return; }
+  if (name === 'body' && e.target.closest('#adm-reply-form')) { adminReplyBody = value; return; }
   if (id === 'ao-search') oSearch = value;
   else if (id === 'ao-from') oFrom = value;
   else if (id === 'ao-to') oTo = value;
@@ -1583,14 +2187,242 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'adm-prod-form') {
     e.preventDefault();
-    const id = e.target.dataset.id, d = Object.fromEntries(new FormData(e.target));
+    const id = e.target.dataset.id, owner = e.target.dataset.owner, d = Object.fromEntries(new FormData(e.target));
     const specs = [...e.target.querySelectorAll('#adm-spec-rows .spec-row')]
       .map(row => ({ label: row.querySelector('[name="specLabel"]').value.trim(), value: row.querySelector('[name="specValue"]').value.trim() }))
       .filter(s => s.label && s.value);
-    const data = { name: d.name.trim(), category: d.category.trim(), price: Number(d.price), stock: Math.max(0, Math.round(Number(d.stock))), description: d.description.trim(), image: d.image.trim(), visible: 'visible' in d, specs };
-    if (id) { await F.updateDoc(F.doc(db, 'products', id), data); Object.assign(adminProducts.find(x => x.id === id), data); adminFlash = 'Product updated.'; }
-    else { const ref = await F.addDoc(F.collection(db, 'products'), data); adminProducts.push({ ...data, id: ref.id }); adminFlash = 'Product added.'; }
-    products = [...adminProducts]; hideBack('admin-dlg-backdrop'); renderAdmin(); renderStorefront();
+    const trimmedFee = String(d.deliveryFee ?? '').trim();
+    const parsedDelFee = trimmedFee !== '' && isFinite(Number(trimmedFee)) ? Math.max(0, Math.round(Number(trimmedFee) * 100) / 100) : null;
+    const isSellerSave = owner === 'seller' && activeSeller;
+    const actorName = isSellerSave ? activeSeller.username : (adminUser?.email || 'Admin');
+    const actorRole = isSellerSave ? 'seller' : 'admin';
+    const data = { name: d.name.trim(), category: d.category.trim(), price: Number(d.price), stock: Math.max(0, Math.round(Number(d.stock))), deliveryFee: parsedDelFee, description: d.description.trim(), image: d.image.trim(), visible: 'visible' in d, specs };
+    if (isSellerSave) {
+      data.sellerId = activeSeller.id;
+      data.sellerUsername = activeSeller.username;
+      data.commissionRate = activeSeller.commissionRate ?? DEFAULT_COMMISSION;
+      data.sellerDeliveryFee = activeSeller.deliveryFee ?? null;
+    }
+    const now = new Date().toISOString();
+    if (id) {
+      const pool = isSellerSave ? sellerProducts : adminProducts;
+      const prev = pool.find(x => x.id === id);
+      const wasRejected = isSellerSave && prev && prodApprovalStatus(prev) === 'rejected';
+      const prevStock = Number(prev?.stock || 0), delta = data.stock - prevStock;
+      if (delta !== 0) { data.lastStockBy = actorName; data.lastStockAt = now; data.lastStockDelta = delta; }
+      const patch = wasRejected ? { ...data, approvalStatus: 'pending', rejectedAt: F.deleteField(), rejectedBy: F.deleteField(), rejectionReason: F.deleteField(), approvedAt: F.deleteField(), approvedBy: F.deleteField() } : data;
+      await F.updateDoc(F.doc(db, 'products', id), patch);
+      if (prev) {
+        Object.assign(prev, data);
+        if (wasRejected) { prev.approvalStatus = 'pending'; delete prev.rejectedAt; delete prev.rejectedBy; delete prev.rejectionReason; delete prev.approvedAt; delete prev.approvedBy; }
+      }
+      if (delta !== 0) {
+        const logged = await logStockEvent({ productId: id, productName: data.name, sellerId: isSellerSave ? activeSeller.id : prev?.sellerId, actorName, actorRole, previousStock: prevStock, newStock: data.stock, delta, note: 'Updated in product editor' });
+        if (logged && !isSellerSave) adminStockLogs.unshift(logged);
+      }
+      if (isSellerSave) { sellerFlash = wasRejected ? 'Product updated and resubmitted for admin approval.' : 'Product updated.'; renderSeller(); }
+      else { adminFlash = 'Product updated.'; renderAdmin(); }
+    } else {
+      if (isSellerSave) {
+        data.approvalStatus = 'pending';
+      } else {
+        data.approvalStatus = 'approved'; data.approvedAt = now; data.approvedBy = actorName;
+      }
+      data.lastStockBy = actorName; data.lastStockAt = now; data.lastStockDelta = data.stock;
+      const ref = await F.addDoc(F.collection(db, 'products'), data);
+      const created = { ...data, id: ref.id };
+      if (isSellerSave) sellerProducts.unshift(created); else adminProducts.push(created);
+      const logged = await logStockEvent({ productId: ref.id, productName: data.name, sellerId: isSellerSave ? activeSeller.id : undefined, actorName, actorRole, previousStock: 0, newStock: data.stock, delta: data.stock, note: 'Initial stock' });
+      if (logged && !isSellerSave) adminStockLogs.unshift(logged);
+      if (isSellerSave) { sellerFlash = 'Product submitted for admin approval. It will appear in the shop once approved.'; renderSeller(); }
+      else { adminFlash = 'Product added.'; renderAdmin(); }
+    }
+    if (!isSellerSave) products = [...adminProducts];
+    hideBack('admin-dlg-backdrop'); renderStorefront();
+  }
+  if (e.target.id === 'adm-reject-form') {
+    e.preventDefault();
+    const id = e.target.dataset.id;
+    const p = adminProducts.find(x => x.id === id); if (!p) return;
+    const reason = String(new FormData(e.target).get('reason') || '').trim().slice(0, 300);
+    const errEl = $('#adm-reject-err');
+    if (!reason) {
+      if (errEl) { errEl.textContent = 'Please enter a reason so the seller knows what to fix.'; errEl.hidden = false; }
+      return;
+    }
+    if (errEl) errEl.hidden = true;
+    const now = new Date().toISOString();
+    await F.updateDoc(F.doc(db, 'products', p.id), { approvalStatus: 'rejected', rejectedAt: now, rejectedBy: adminUser?.email || 'Admin', rejectionReason: reason, approvedAt: F.deleteField(), approvedBy: F.deleteField() });
+    p.approvalStatus = 'rejected'; p.rejectedAt = now; p.rejectedBy = adminUser?.email || 'Admin';
+    p.rejectionReason = reason;
+    delete p.approvedAt; delete p.approvedBy;
+    products = [...adminProducts];
+    hideBack('admin-dlg-backdrop'); adminFlash = `"${p.name}" rejected and hidden from the shop.`; renderAdmin(); renderStorefront();
+  }
+  if (e.target.id === 'adm-qstock-form') {
+    e.preventDefault();
+    const id = e.target.dataset.id, mode = e.target.dataset.mode, d = Object.fromEntries(new FormData(e.target));
+    const pool = mode === 'seller' ? sellerProducts : adminProducts;
+    const p = pool.find(x => x.id === id); if (!p) return;
+    const cur = Math.max(0, Math.round(Number(p.stock || 0)));
+    const amt = Math.max(0, Math.round(Number(d.amount || 0)));
+    const delta = d.op === 'add' ? amt : (amt - cur);
+    const isSellerMode = mode === 'seller' && activeSeller;
+    const actorName = isSellerMode ? activeSeller.username : (adminUser?.email || 'Admin');
+    const actorRole = isSellerMode ? 'seller' : 'admin';
+    const res = await adjustProductStock(id, delta, { actorName, actorRole, sellerId: isSellerMode ? activeSeller.id : p.sellerId, note: (d.note || '').trim() });
+    if (res) {
+      p.stock = res.newStock; p.lastStockBy = actorName; p.lastStockDelta = res.applied;
+      if (!isSellerMode) adminStockLogs = (await listCol('stockLogs').catch(() => adminStockLogs)).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
+    hideBack('admin-dlg-backdrop');
+    if (isSellerMode) { sellerFlash = `Stock updated for ${p.name}.`; renderSeller(); }
+    else { adminFlash = `Stock updated for ${p.name}.`; renderAdmin(); }
+    renderStorefront();
+  }
+  if (e.target.id === 'adm-seller-form') {
+    e.preventDefault();
+    const id = e.target.dataset.id, d = Object.fromEntries(new FormData(e.target));
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      const username = String(d.username || '').trim(), usernameKey = slugUser(username);
+      if (usernameKey.length < 2) throw new Error('Username must have at least 2 letters or numbers.');
+      const rate = Math.max(0, Math.min(100, Number(d.commissionRate ?? DEFAULT_COMMISSION)));
+      const phone = String(d.phone || '').trim();
+      const trimmedFee = String(d.deliveryFee ?? '').trim();
+      const deliveryFee = trimmedFee !== '' && isFinite(Number(trimmedFee)) ? Math.max(0, Math.round(Number(trimmedFee) * 100) / 100) : null;
+      const newPass = String(d.password || '');
+      const provAuth = getProvisionerAuth();
+      const now = new Date().toISOString();
+      if (id) {
+        const s = adminSellers.find(x => x.id === id); if (!s) throw new Error('Seller not found.');
+        if (usernameKey !== s.usernameKey) {
+          const taken = await F.getDoc(F.doc(db, 'sellerLookups', usernameKey));
+          if (taken.exists()) throw new Error(`Username "${username}" is already taken.`);
+        }
+        let authUid = s.authUid, authEmail = s.authEmail;
+        const active = 'active' in d;
+        if (newPass) {
+          if (newPass.length < 6) throw new Error('New password must be at least 6 characters.');
+          const freshEmail = makeSellerEmail(usernameKey, true);
+          const cred = await U.createUserWithEmailAndPassword(provAuth, freshEmail, newPass);
+          const oldUid = authUid; authUid = cred.user.uid; authEmail = freshEmail;
+          await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: s.id, active });
+          if (oldUid && oldUid !== authUid) await F.setDoc(F.doc(db, 'sellerAccounts', oldUid), { sellerId: s.id, active: false });
+          await U.signOut(provAuth).catch(() => {});
+        } else if (active !== s.active && authUid) {
+          await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: s.id, active });
+        }
+        if (usernameKey !== s.usernameKey) await F.deleteDoc(F.doc(db, 'sellerLookups', s.usernameKey)).catch(() => {});
+        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active });
+        const upd = { username, usernameKey, authUid, authEmail, phone, commissionRate: rate, deliveryFee, active, updatedAt: now };
+        await F.updateDoc(F.doc(db, 'sellers', s.id), upd);
+        const delChanged = (s.deliveryFee ?? null) !== (deliveryFee ?? null);
+        if (username !== s.username || rate !== s.commissionRate || delChanged) {
+          const pSnap = await F.getDocs(F.query(F.collection(db, 'products'), F.where('sellerId', '==', s.id)));
+          if (!pSnap.empty) {
+            const batch = F.writeBatch(db);
+            pSnap.docs.forEach(pd => batch.update(pd.ref, { sellerUsername: username, commissionRate: rate, sellerDeliveryFee: deliveryFee === null ? F.deleteField() : deliveryFee }));
+            await batch.commit().catch(() => {});
+          }
+          adminProducts.forEach(p => { if (p.sellerId === s.id) { p.sellerUsername = username; p.commissionRate = rate; p.sellerDeliveryFee = deliveryFee; } });
+          products = [...adminProducts]; renderStorefront();
+        }
+        Object.assign(s, upd);
+        adminFlash = newPass ? `Seller "${username}" updated with a new password.` : `Seller "${username}" updated.`;
+      } else {
+        if (newPass.length < 6) throw new Error('Password must be at least 6 characters.');
+        const taken = await F.getDoc(F.doc(db, 'sellerLookups', usernameKey));
+        if (taken.exists()) throw new Error(`Username "${username}" is already taken.`);
+        let authEmail = makeSellerEmail(usernameKey, false), cred;
+        try { cred = await U.createUserWithEmailAndPassword(provAuth, authEmail, newPass); }
+        catch (er) {
+          if (er && er.code === 'auth/email-already-in-use') { authEmail = makeSellerEmail(usernameKey, true); cred = await U.createUserWithEmailAndPassword(provAuth, authEmail, newPass); }
+          else throw er;
+        }
+        const authUid = cred.user.uid;
+        const data = { username, usernameKey, authUid, authEmail, phone, commissionRate: rate, deliveryFee, active: true, createdAt: now, updatedAt: now };
+        await F.setDoc(F.doc(db, 'sellers', authUid), data);
+        await F.setDoc(F.doc(db, 'sellerAccounts', authUid), { sellerId: authUid, active: true });
+        await F.setDoc(F.doc(db, 'sellerLookups', usernameKey), { authEmail, active: true });
+        await U.signOut(provAuth).catch(() => {});
+        adminSellers.push({ ...data, id: authUid });
+        adminSellers.sort((a, b) => a.username.localeCompare(b.username));
+        adminFlash = `Seller "${username}" added. They can sign in at #seller.`;
+      }
+      hideBack('admin-dlg-backdrop'); renderAdmin();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = id ? 'Save seller' : 'Create seller'; }
+      toast(err.message || 'Could not save seller.');
+    }
+  }
+  if (e.target.id === 'adm-settle-form') {
+    e.preventDefault();
+    const sid = e.target.dataset.id, amt = Number(e.target.dataset.amt || 0);
+    const oids = (e.target.dataset.oids || '').split(',').filter(Boolean);
+    const d = Object.fromEntries(new FormData(e.target));
+    const s = adminSellers.find(x => x.id === sid); if (!s) return;
+    const now = new Date().toISOString();
+    const oidSet = new Set(oids);
+    for (const o of adminOrders) {
+      if (!oidSet.has(o.id)) continue;
+      const bd = { ...orderSellerBreakdown(o) };
+      if (!bd[sid] || bd[sid].settled) continue;
+      bd[sid] = { ...bd[sid], settled: true, settledAt: now };
+      await F.updateDoc(F.doc(db, 'orders', o.id), { sellerSettlements: bd });
+      o.sellerSettlements = bd;
+    }
+    const rec = { sellerId: sid, sellerUsername: s.username, amount: amt, orderIds: oids, settledAt: now, note: String(d.note || '').trim() };
+    const ref = await F.addDoc(F.collection(db, 'settlements'), rec);
+    adminSettlements.unshift({ ...rec, id: ref.id });
+    hideBack('admin-dlg-backdrop'); adminFlash = `Settled ${money(amt)} from ${s.username}.`; renderAdmin();
+  }
+  if (e.target.id === 'adm-send-msg-form') {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const body = String(d.body || '').trim().slice(0, 2000);
+    const subject = String(d.subject || '').trim().slice(0, 120);
+    if (!body) return;
+    const senderName = adminUser?.email || 'Admin';
+    const now = new Date().toISOString();
+    if (d.targetId === 'all') {
+      const targets = adminSellers.filter(s => s.active);
+      if (!targets.length) { toast('No active sellers found.'); return; }
+      const batch = F.writeBatch(db);
+      const created = [];
+      targets.forEach(s => {
+        const ref = F.doc(F.collection(db, 'messages'));
+        const data = { sellerId: s.id, sellerUsername: s.username, senderRole: 'admin', senderName, ...(subject ? { subject } : {}), body, readByAdmin: true, readBySeller: false, createdAt: now };
+        batch.set(ref, data); created.push({ ...data, id: ref.id });
+      });
+      await batch.commit();
+      adminMessages.unshift(...created);
+      adminFlash = `Message sent to ${created.length} active seller${created.length === 1 ? '' : 's'}.`;
+    } else {
+      const target = adminSellers.find(s => s.id === d.targetId); if (!target) return;
+      const data = { sellerId: target.id, sellerUsername: target.username, senderRole: 'admin', senderName, ...(subject ? { subject } : {}), body, readByAdmin: true, readBySeller: false, createdAt: now };
+      const ref = await F.addDoc(F.collection(db, 'messages'), data);
+      adminMessages.unshift({ ...data, id: ref.id });
+      activeThreadSellerId = target.id;
+      adminFlash = `Message sent to ${target.username}.`;
+    }
+    hideBack('admin-dlg-backdrop'); renderAdmin();
+  }
+  if (e.target.id === 'adm-reply-form') {
+    e.preventDefault();
+    if (!activeThreadSellerId) return;
+    const d = Object.fromEntries(new FormData(e.target));
+    const body = String(d.body || '').trim().slice(0, 2000);
+    const subject = String(d.subject || '').trim().slice(0, 120);
+    if (!body) return;
+    const s = adminSellers.find(x => x.id === activeThreadSellerId);
+    const fallback = adminMessages.find(m => m.sellerId === activeThreadSellerId)?.sellerUsername || 'Seller';
+    const data = { sellerId: activeThreadSellerId, sellerUsername: s?.username || fallback, senderRole: 'admin', senderName: adminUser?.email || 'Admin', ...(subject ? { subject } : {}), body, readByAdmin: true, readBySeller: false, createdAt: new Date().toISOString() };
+    const ref = await F.addDoc(F.collection(db, 'messages'), data);
+    adminMessages.unshift({ ...data, id: ref.id });
+    adminReplySubject = ''; adminReplyBody = '';
+    adminFlash = `Reply sent to ${s?.username || fallback}.`; renderAdmin();
   }
   if (e.target.id === 'adm-settings-form') {
     e.preventDefault();
@@ -1614,13 +2446,275 @@ document.addEventListener('submit', async e => {
       adminErrors = []; adminFlash = `Category "${name}" added.`; renderAdmin(); applySettingsToStore(true);
     } catch { adminErrors = ['Could not save category.']; renderAdmin(); }
   }
+  if (e.target.id === 'seller-login-form') {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    sLoginUser = String(d.username || '').trim(); sLoginPass = String(d.password || '');
+    sLoginBusy = true;
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Please wait…'; }
+    try {
+      const key = slugUser(sLoginUser);
+      if (!key) throw new Error('Enter a valid username.');
+      let authEmail = makeSellerEmail(key, false);
+      const lk = await F.getDoc(F.doc(db, 'sellerLookups', key)).catch(() => null);
+      if (lk && lk.exists()) {
+        const ld = lk.data();
+        if (ld.active === false) throw new Error('This seller account has been suspended by the admin.');
+        if (ld.authEmail) authEmail = ld.authEmail;
+      }
+      const cred = await U.signInWithEmailAndPassword(auth, authEmail, sLoginPass);
+      const resolved = await resolveActiveSeller(cred.user.uid);
+      if (!resolved) { await U.signOut(auth).catch(() => {}); throw new Error('This account is not an active seller account.'); }
+      activeSeller = resolved; verifiedSellerId = resolved.id; sLoginPass = ''; sLoginBusy = false;
+      renderSeller(); await loadSellerData(resolved);
+    } catch (err) {
+      sLoginBusy = false;
+      renderSeller(err.message || 'Incorrect username or password.');
+    }
+  }
+  if (e.target.id === 'seller-reply-form' && activeSeller) {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const body = String(d.body || '').trim().slice(0, 2000);
+    if (!body) return;
+    const data = { sellerId: activeSeller.id, sellerUsername: activeSeller.username, senderRole: 'seller', senderName: activeSeller.username, body, readByAdmin: false, readBySeller: true, createdAt: new Date().toISOString() };
+    const ref = await F.addDoc(F.collection(db, 'messages'), data);
+    sellerMessages.unshift({ ...data, id: ref.id });
+    sellerReplyBody = ''; sellerFlash = 'Reply sent to admin.'; renderSeller();
+  }
+  if (e.target.id === 'seller-fee-form' && activeSeller) {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const trimmed = String(d.deliveryFee ?? '').trim();
+    const nextFee = trimmed === '' ? null : (isFinite(Number(trimmed)) && Number(trimmed) >= 0 ? Math.round(Number(trimmed) * 100) / 100 : null);
+    await F.updateDoc(F.doc(db, 'sellers', activeSeller.id), { deliveryFee: nextFee, updatedAt: new Date().toISOString() });
+    await syncSellerDeliveryFeeToProducts(activeSeller.id, nextFee);
+    activeSeller.deliveryFee = nextFee;
+    sellerProducts.forEach(p => p.sellerDeliveryFee = nextFee);
+    products.forEach(p => { if (p.sellerId === activeSeller.id) p.sellerDeliveryFee = nextFee; });
+    sellerFlash = nextFee === null ? 'Delivery fee reset to store default.' : nextFee === 0 ? 'Free delivery enabled for your products.' : `Delivery fee updated to ${money(nextFee)}.`;
+    renderSeller(); renderStorefront();
+  }
+});
+
+function renderSeller(loginErr = '') {
+  const root = $('#seller-view');
+  if (!authReady) { root.innerHTML = `<div class="admin-login-wrap"><div style="font-size:14px;color:var(--muted)">Checking seller session…</div></div>`; return; }
+  if (!activeSeller) {
+    root.innerHTML = `<div class="admin-login-wrap"><div class="admin-login-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"><span class="wordmark"><svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#0f172a"/><path d="M25 19a7 7 0 0 1 14 0" stroke="#2dd4bf" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="#2dd4bf" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></span><span style="font-size:12px;color:var(--muted)">Seller portal</span></div>
+      <h1 style="font-size:22px;margin-bottom:6px">Seller sign-in</h1>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:18px">Sign in with your seller username and password.</p>
+      ${loginErr ? `<div class="alert alert-err">${esc(loginErr)}</div>` : ''}
+      <form id="seller-login-form">
+        <div class="field"><label>Username</label><input class="input" name="username" required autocomplete="username" value="${esc(sLoginUser)}" placeholder="Your seller username"></div>
+        <div class="field"><label>Password</label><input class="input" name="password" type="password" required autocomplete="current-password" value="${esc(sLoginPass)}" placeholder="••••••••"></div>
+        <button type="submit" class="btn btn-primary btn-block" ${sLoginBusy ? 'disabled' : ''}>${sLoginBusy ? 'Please wait…' : 'Sign in'}</button>
+      </form>
+      <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><a href="#top" style="font-weight:600;color:var(--ink-2)">← Back to shop</a><span>Seller accounts only</span></div>
+    </div></div>`;
+    return;
+  }
+
+  const s = activeSeller, rate = s.commissionRate ?? DEFAULT_COMMISSION;
+  const unreadMsgs = sellerMessages.filter(m => !m.readBySeller).length;
+  let totalGross = 0, totalShare = 0, totalNet = 0, unpaidShare = 0, settledShare = 0;
+  const unsettledOrders = [];
+  sellerOrders.filter(o => o.status !== 'Cancelled').forEach(o => {
+    const m = sellerOrderMetrics(o, s);
+    totalGross += m.gross; totalShare += m.adminShare; totalNet += m.sellerNet;
+    if (m.settled) settledShare += m.adminShare; else { unpaidShare += m.adminShare; if (m.adminShare > 0) unsettledOrders.push(o); }
+  });
+  const lowThresh = Number(settings.lowStock ?? 5);
+  const lowProds = sellerProducts.filter(p => Number(p.stock || 0) <= lowThresh);
+  const fOrders = sellerOrders.filter(o => {
+    if (sOStatus && o.status !== sOStatus) return false;
+    const q = sOSearch.toLowerCase(); if (!q) return true;
+    return [o.id, o.customer?.name, o.customer?.phone, o.customer?.town].join(' ').toLowerCase().includes(q);
+  });
+  const fProds = [...sellerProducts].sort((a, b) => a.name.localeCompare(b.name)).filter(p => !sPSearch || [p.name, p.category].join(' ').toLowerCase().includes(sPSearch.toLowerCase()));
+
+  let body = '';
+  const sRejCnt = sellerProducts.filter(p => prodApprovalStatus(p) === 'rejected').length;
+  const sPendCnt = sellerProducts.filter(p => prodApprovalStatus(p) === 'pending').length;
+  if (sellerTab === 'Overview') {
+    body = `${unreadMsgs ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px"><span>You have <strong>${unreadMsgs}</strong> unread message${unreadMsgs === 1 ? '' : 's'} from admin.</span><button type="button" class="btn btn-sm" style="background:#78350f;color:#fff" data-sel-tab="Messages">Read messages</button></div>` : ''}
+    ${sRejCnt ? `<div class="alert alert-err" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span><strong>${sRejCnt}</strong> product${sRejCnt === 1 ? ' was' : 's were'} rejected by admin. Review the reason and update to resubmit.</span><button type="button" class="btn btn-danger btn-sm" data-sel-tab="Products">View products</button></div>` : ''}
+    ${sPendCnt ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span><strong>${sPendCnt}</strong> product${sPendCnt === 1 ? ' is' : 's are'} waiting for admin approval before appearing in the shop.</span><button type="button" class="btn btn-outline btn-sm" data-sel-tab="Products">View products</button></div>` : ''}
+    <div class="admin-bar" style="justify-content:space-between"><div><h2 style="font-size:18px">Seller overview</h2><p style="font-size:12px;color:var(--muted)">Only your products and orders containing your items are shown (${100 - rate}% yours / ${rate}% admin share).</p></div><button type="button" class="btn btn-primary btn-sm" data-sel-prod="">+ Add product</button></div>
+    <div class="stat-grid-4">
+      <div class="stat-card"><small>Total sales (your items)</small><strong class="tabular">${money(totalGross)}</strong></div>
+      <div class="stat-card" style="border-color:#99f6e4;background:#f0fdfa"><small style="color:#115e59">Your net (${100 - rate}%)</small><strong class="tabular" style="color:#115e59">${money(totalNet)}</strong></div>
+      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:#92400e">${money(unpaidShare)}</strong></div>
+      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(settledShare)}</strong></div>
+    </div>
+    <div class="two-col">
+      <div><h2 style="font-size:15px;margin-bottom:8px">Recent orders</h2>${sellerOrders.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Your net</th><th>Status</th><th class="num">Action</th></tr></thead><tbody>${sellerOrders.slice(0, 6).map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}</td><td>${esc(o.customer?.name || '—')}</td><td class="num tabular" style="color:#0f766e;font-weight:600">${money(m.sellerNet)}</td><td style="font-size:12px">${esc(o.status)}</td><td class="num"><button type="button" class="btn btn-outline btn-sm" data-sel-order="${esc(o.id)}">Open</button></td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>No customer orders yet.</p></div>`}</div>
+      <div><h2 style="font-size:15px;margin-bottom:8px">Restock alerts (${lowProds.length})</h2>${lowProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Stock</th><th class="num">Action</th></tr></thead><tbody>${lowProds.slice(0, 6).map(p => `<tr><td>${esc(p.name)}</td><td class="num tabular" style="color:var(--danger);font-weight:700">${esc(p.stock)}</td><td class="num"><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}">+ Stock</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>All your products have healthy stock.</p></div>`}</div>
+    </div>`;
+  } else if (sellerTab === 'Orders') {
+    body = `<div class="admin-bar">
+      <input class="input" id="so-search" type="search" placeholder="Search order ID, customer name, phone or town" value="${esc(sOSearch)}">
+      <select class="input" id="so-status" style="width:auto"><option value="">All statuses</option>${STATUSES.map(st => `<option value="${esc(st)}" ${sOStatus === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}</select>
+      <button type="button" class="btn btn-outline btn-sm" data-sel-csv>Export CSV</button>
+    </div>
+    ${fOrders.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Qty</th><th class="num">Gross</th><th class="num">Admin (${rate}%)</th><th class="num">Your net</th><th>Share</th><th>Status</th><th class="num">Action</th></tr></thead><tbody>
+      ${fOrders.map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}<div style="font-size:11px;color:var(--muted)">${day(o.createdAt)}</div></td><td><strong>${esc(o.customer?.name || '—')}</strong><div style="font-size:11px;color:var(--muted)">${esc(o.customer?.phone || '')} · ${esc(o.customer?.town || '')}</div></td><td class="num tabular">${m.qty}</td><td class="num tabular">${money(m.gross)}</td><td class="num tabular" style="color:#b45309">${money(m.adminShare)}</td><td class="num tabular" style="font-weight:700;color:#0f766e">${money(m.sellerNet)}</td><td><span class="badge ${m.settled ? 'badge-ok' : 'badge-amber'}">${m.settled ? 'Paid' : 'Unpaid'}</span></td><td style="font-size:12px">${esc(o.status)}</td><td class="num"><button type="button" class="btn btn-outline btn-sm" data-sel-order="${esc(o.id)}">Open</button></td></tr>`; }).join('')}
+    </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>No matching orders found.</p></div>`}`;
+  } else if (sellerTab === 'Products') {
+    body = `<div class="admin-bar" style="justify-content:space-between"><input class="input" id="sp-search" type="search" placeholder="Search your products…" value="${esc(sPSearch)}"><button type="button" class="btn btn-primary btn-sm" data-sel-prod="">+ Add product</button></div>
+    <p style="font-size:12px;color:var(--muted);margin:-6px 0 12px">New products require admin approval before they appear in the shop.</p>
+    ${fProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Delivery</th><th class="num">Admin (${rate}%)</th><th class="num">You get</th><th class="num">Stock</th><th>Shop status</th><th class="num">Actions</th></tr></thead><tbody>
+      ${fProds.map(p => {
+        const sp = calcCommission(p.price, p.commissionRate ?? rate);
+        const eff = effectiveProductFee({ ...p, sellerDeliveryFee: p.sellerDeliveryFee !== undefined ? p.sellerDeliveryFee : s.deliveryFee ?? null }, feeNum());
+        const ap = prodApprovalStatus(p);
+        const stHtml = ap === 'pending'
+          ? `<span class="badge badge-amber">Pending approval</span>`
+          : ap === 'rejected'
+          ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:170px">${esc(p.rejectionReason)}</div>` : ''}</div>`
+          : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Hidden by you' : 'Approved · Shown'}</span>`;
+        return `<tr><td><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
+      }).join('')}
+    </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
+  } else if (sellerTab === 'Messages') {
+    const ordered = [...sellerMessages].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    body = `<div class="panel" style="max-width:740px;padding:0;overflow:hidden">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--border)"><strong>Messages from admin</strong><div style="font-size:12px;color:var(--muted)">You can reply directly below.</div></div>
+      <div style="padding:16px;min-height:220px;max-height:420px;overflow-y:auto;background:#f8fafc;display:grid;gap:10px">
+        ${ordered.length ? ordered.map(m => {
+          const isMe = m.senderRole === 'seller';
+          return `<div style="display:flex;justify-content:${isMe ? 'flex-end' : 'flex-start'}"><div style="max-width:85%;padding:10px 14px;border-radius:8px;border:1px solid ${isMe ? '#0f766e' : 'var(--border)'};background:${isMe ? '#0f766e' : '#fff'};color:${isMe ? '#fff' : 'var(--ink)'};font-size:13px">
+            <div style="display:flex;justify-content:space-between;gap:12px;font-size:11px;margin-bottom:4px"><strong>${isMe ? 'You' : 'Admin'}</strong><span style="opacity:.75" class="tabular">${readableDate(m.createdAt)}</span></div>
+            ${m.subject ? `<div style="font-weight:700;font-size:12px;margin-bottom:3px">${esc(m.subject)}</div>` : ''}
+            <div style="white-space:pre-wrap;word-break:break-word;line-height:1.45">${esc(m.body)}</div>
+          </div></div>`;
+        }).join('') : `<p style="text-align:center;color:var(--muted);padding:32px 12px;font-size:13px">No messages from admin yet.</p>`}
+      </div>
+      <form id="seller-reply-form" style="padding:12px 14px;border-top:1px solid var(--border);background:#fff;display:flex;gap:8px">
+        <textarea class="textarea" name="body" rows="2" maxlength="2000" required placeholder="Reply to admin…" style="flex:1;min-height:52px">${esc(sellerReplyBody)}</textarea>
+        <button type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </div>`;
+  } else if (sellerTab === 'Payouts') {
+    body = `<div class="stat-grid-4">
+      <div class="stat-card"><small>Total gross sales</small><strong class="tabular">${money(totalGross)}</strong></div>
+      <div class="stat-card" style="border-color:#99f6e4;background:#f0fdfa"><small style="color:#115e59">Your net (${100 - rate}%)</small><strong class="tabular" style="color:#115e59">${money(totalNet)}</strong></div>
+      <div class="stat-card" style="border-color:#fde68a;background:#fffbeb"><small style="color:#92400e">Admin share (unpaid)</small><strong class="tabular" style="color:#92400e">${money(unpaidShare)}</strong></div>
+      <div class="stat-card" style="border-color:#a7f3d0;background:#ecfdf5"><small style="color:#065f46">Admin share (settled)</small><strong class="tabular" style="color:#065f46">${money(settledShare)}</strong></div>
+    </div>
+    <h2 style="font-size:15px;margin:16px 0 8px">Unsettled orders (${unsettledOrders.length})</h2>
+    ${unsettledOrders.length ? `<div class="table-wrap" style="margin-bottom:20px"><table><thead><tr><th>Order</th><th>Customer</th><th class="num">Gross</th><th class="num">Admin due</th><th class="num">Your net</th></tr></thead><tbody>${unsettledOrders.map(o => { const m = sellerOrderMetrics(o, s); return `<tr><td style="font-family:monospace;font-size:12px">${esc(o.id.slice(0, 8))}</td><td>${esc(o.customer?.name || '—')}</td><td class="num tabular">${money(m.gross)}</td><td class="num tabular" style="color:#b45309;font-weight:700">${money(m.adminShare)}</td><td class="num tabular" style="color:#0f766e">${money(m.sellerNet)}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;margin-bottom:20px;padding:24px"><p>No unpaid admin share balance right now.</p></div>`}
+    <h2 style="font-size:15px;margin-bottom:8px">Settlement history</h2>
+    ${sellerSettlements.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th class="num">Amount settled</th><th>Orders</th><th>Note</th></tr></thead><tbody>${sellerSettlements.map(r => `<tr><td class="tabular">${readableDate(r.settledAt)}</td><td class="num tabular" style="color:var(--ok);font-weight:700">${money(r.amount)}</td><td>${(r.orderIds || []).length}</td><td>${esc(r.note || '—')}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="margin-top:0;padding:24px"><p>No settled payments yet.</p></div>`}`;
+  } else if (sellerTab === 'Delivery fee') {
+    const defFee = feeNum(), curFee = s.deliveryFee !== undefined && s.deliveryFee !== null ? Number(s.deliveryFee) : defFee;
+    body = `<form class="panel" id="seller-fee-form" style="max-width:480px">
+      <h2 style="font-size:16px;margin-bottom:6px">Your delivery fee</h2>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:14px">Customers ordering your products are charged this delivery fee instead of the store default (${money(defFee)}).</p>
+      <div class="alert" style="background:#f0fdfa;border-color:#99f6e4;color:#134e4a;margin-bottom:14px">Current delivery fee: <strong>${curFee === 0 ? 'Free' : money(curFee)}</strong></div>
+      <div class="field"><label>Seller delivery fee (GH₵)</label><input class="input tabular" name="deliveryFee" type="number" min="0" step="any" value="${s.deliveryFee !== undefined && s.deliveryFee !== null ? esc(s.deliveryFee) : ''}" placeholder="Leave blank for store default (${money(defFee)})"><small style="color:var(--muted);font-size:11px;display:block;margin-top:4px">Enter 0 for free delivery, or leave blank to use the store default.</small></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit" class="btn btn-primary btn-sm">Save delivery fee</button></div>
+    </form>`;
+  }
+
+  const drawer = sellerMenuOpen ? `<div class="adm-drawer-wrap no-print" role="dialog" aria-modal="true"><div class="adm-drawer-bg" data-sel-menu-close></div><aside class="adm-drawer">
+    <div class="admin-brand"><span class="admin-brand-l"><span>${esc(s.username)}</span></span><button type="button" class="icon-close" data-sel-menu-close>×</button></div>
+    <nav class="admin-nav">
+      ${SELLER_TABS.map(t => `<button type="button" data-sel-tab="${t}" class="${t === sellerTab ? 'active' : ''}"><span>${t}</span>${t === 'Messages' && unreadMsgs ? `<small class="tabular">${unreadMsgs}</small>` : ''}</button>`).join('')}
+      <div class="admin-nav-sep"></div>
+      <button type="button" data-sel-signout style="color:var(--danger)"><span>Sign out</span></button>
+    </nav>
+    <div class="admin-side-foot"><a href="#top" data-sel-menu-close>View storefront ↗</a></div>
+  </aside></div>` : '';
+
+  root.innerHTML = `<div class="admin-shell">${drawer}<div class="admin-main">
+    <header class="admin-topbar no-print"><div class="admin-topbar-l">
+      <button type="button" class="adm-burger" data-sel-menu-open aria-label="Open seller menu">☰${unreadMsgs ? '<span class="adm-burger-dot"></span>' : ''}</button>
+      <strong>${esc(s.username)}</strong><span class="badge badge-teal">Seller · ${rate}% admin share</span>
+    </div><div style="display:flex;gap:8px"><button type="button" class="btn btn-outline btn-sm" data-sel-refresh>Refresh</button><a href="#top" class="btn btn-outline btn-sm">Shop</a></div></header>
+    <main class="admin-content">${sellerFlash ? `<div class="alert alert-ok">${esc(sellerFlash)}</div>` : ''}${sellerErrs.map(er => `<div class="alert alert-err">${esc(er)}</div>`).join('')}${body}</main>
+  </div></div>`;
+}
+
+function openSellerOrderDlg(o) {
+  const s = activeSeller; if (!s) return;
+  const m = sellerOrderMetrics(o, s), c = o.customer || {};
+  const waMsg = encodeURIComponent(`Hello ${c.name || ''}, this is ${s.username} on NEENA Shop regarding order ${o.id} (${o.status}).`);
+  $('#seller-dlg').innerHTML = `<div class="modal-head no-print"><div><h2>Order ${esc(o.id)}</h2><small style="color:var(--muted)">${readableDate(o.createdAt)} · ${esc(s.username)}</small></div><button type="button" class="icon-close" data-close="seller-dlg-backdrop">×</button></div>
+    <div class="modal-body">
+      <div class="two-col" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:12px;margin-bottom:12px;font-size:13px">
+        <div><small style="color:var(--muted)">Customer</small><div style="font-weight:600">${esc(c.name || '—')}</div><div class="tabular">${esc(c.phone || '—')}</div></div>
+        <div><small style="color:var(--muted)">Address</small><div>${esc(c.address || '—')}</div><div style="color:var(--muted)">${esc(c.town || '—')}</div></div>
+      </div>
+      ${c.phone ? `<div class="no-print" style="display:flex;gap:8px;margin-bottom:12px"><a class="btn btn-outline btn-sm" href="tel:${esc(c.phone)}">Call customer</a><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/${phoneWA(c.phone)}?text=${waMsg}">WhatsApp</a></div>` : ''}
+      <div class="table-wrap" style="margin-bottom:12px"><table><thead><tr><th>Your items</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>
+        ${m.items.map(i => `<tr><td>${esc(i.name)}</td><td class="num tabular">${esc(i.qty)}</td><td class="num tabular">${money(i.qty * i.price)}</td></tr>`).join('')}
+        ${m.sellerDeliveryFee !== undefined ? `<tr><td colspan="2" style="color:var(--muted);font-size:12px">Your delivery fee charged</td><td class="num tabular" style="font-size:12px">${Number(m.sellerDeliveryFee) === 0 ? 'Free' : money(m.sellerDeliveryFee)}</td></tr>` : ''}
+        <tr><td colspan="2" style="color:var(--muted);font-size:12px">Admin share (${s.commissionRate ?? DEFAULT_COMMISSION}%)</td><td class="num tabular" style="font-size:12px;color:#b45309">− ${money(m.adminShare)}</td></tr>
+        <tr style="background:var(--surface)"><td colspan="2"><strong>Your net earnings</strong></td><td class="num tabular" style="color:#0f766e"><strong>${money(m.sellerNet)}</strong></td></tr>
+      </tbody></table></div>
+      <div class="no-print" style="display:flex;gap:8px;justify-content:flex-end;padding-top:10px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" style="margin-right:auto" onclick="window.print()">Print packing slip</button>
+        <button type="button" class="btn btn-primary btn-sm" data-close="seller-dlg-backdrop">Close</button>
+      </div>
+    </div>`;
+  showBack('seller-dlg-backdrop');
+}
+
+$('#seller-view').addEventListener('click', async e => {
+  if (e.target.closest('[data-sel-menu-open]')) { sellerMenuOpen = true; renderSeller(); return; }
+  if (e.target.closest('[data-sel-menu-close]')) { sellerMenuOpen = false; renderSeller(); return; }
+  const t = e.target.closest('[data-sel-tab]');
+  if (t) {
+    sellerTab = t.dataset.selTab; sellerFlash = ''; sellerMenuOpen = false;
+    if (sellerTab === 'Messages') {
+      const unread = sellerMessages.filter(m => !m.readBySeller);
+      if (unread.length) { sellerMessages.forEach(m => m.readBySeller = true); void markMsgsRead(unread, 'seller'); }
+    }
+    renderSeller(); return;
+  }
+  if (e.target.closest('[data-sel-refresh]') && activeSeller) { await loadSellerData(activeSeller); return; }
+  if (e.target.closest('[data-sel-signout]')) { sellerMenuOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
+  const oBtn = e.target.closest('[data-sel-order]'); if (oBtn) { const o = sellerOrders.find(x => x.id === oBtn.dataset.selOrder); if (o) openSellerOrderDlg(o); return; }
+  const pBtn = e.target.closest('[data-sel-prod]'); if (pBtn && activeSeller) { openProductDlg(pBtn.dataset.selProd ? sellerProducts.find(x => x.id === pBtn.dataset.selProd) : null, activeSeller); return; }
+  const qBtn = e.target.closest('[data-sel-qstock]'); if (qBtn) { const p = sellerProducts.find(x => x.id === qBtn.dataset.selQstock); if (p) openQuickStockDlg(p, 'seller'); return; }
+  const dBtn = e.target.closest('[data-sel-del]');
+  if (dBtn) {
+    const p = sellerProducts.find(x => x.id === dBtn.dataset.selDel); if (!p) return;
+    $('#admin-dlg').innerHTML = `<div class="modal-head"><h2>Delete this product?</h2><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+      <div class="modal-body"><p style="font-size:14px;color:#475569;margin-bottom:20px"><strong>${esc(p.name)}</strong> will be removed from the shop.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-adm-del-ok="${esc(p.id)}" data-mode="seller">Delete</button></div></div>`;
+    showBack('admin-dlg-backdrop'); return;
+  }
+  if (e.target.closest('[data-sel-csv]') && activeSeller) {
+    const csv = '\ufeff' + [['Order','Date','Customer','Phone','Town','Status','Qty','Gross','Admin Share','Your Net','Share Status'],
+      ...sellerOrders.map(o => { const m = sellerOrderMetrics(o, activeSeller); return [o.id, day(o.createdAt), o.customer?.name, o.customer?.phone, o.customer?.town, o.status, m.qty, m.gross.toFixed(2), m.adminShare.toFixed(2), m.sellerNet.toFixed(2), m.settled ? 'Paid' : 'Unpaid']; })]
+      .map(r => r.map(cellCsv).join(',')).join('\n');
+    downloadText(`neena-seller-${activeSeller.usernameKey}.csv`, csv);
+  }
+});
+
+$('#seller-view').addEventListener('input', e => {
+  const { id, name, value } = e.target;
+  if (name === 'username' && e.target.closest('#seller-login-form')) { sLoginUser = value; return; }
+  if (name === 'password' && e.target.closest('#seller-login-form')) { sLoginPass = value; return; }
+  if (name === 'body' && e.target.closest('#seller-reply-form')) { sellerReplyBody = value; return; }
+  if (id === 'so-search') { sOSearch = value; renderSeller(); }
+  if (id === 'sp-search') { sPSearch = value; renderSeller(); }
+});
+$('#seller-view').addEventListener('change', e => {
+  if (e.target.id === 'so-status') { sOStatus = e.target.value; renderSeller(); }
 });
 
 function syncRoute() {
-  const adm = location.hash.toLowerCase() === '#admin';
-  $('#storefront-view').hidden = adm;
+  const h = location.hash.toLowerCase();
+  const adm = h === '#admin', sel = h === '#seller';
+  $('#storefront-view').hidden = adm || sel;
   $('#admin-view').hidden = !adm;
-  document.title = adm ? 'NEENA Shop Admin' : 'NEENA Shop';
+  $('#seller-view').hidden = !sel;
+  document.title = adm ? 'NEENA Shop Admin' : sel ? 'NEENA Seller Portal' : 'NEENA Shop';
   clearInterval(adminTimer);
   if (adm) {
     renderAdmin();
@@ -1630,51 +2724,70 @@ function syncRoute() {
         if (isAdmin && $('#admin-dlg-backdrop').hidden && ['Overview', 'Orders'].includes(adminTab)) loadAdminData();
       }, 60000);
     }
+  } else if (sel) {
+    renderSeller();
+    if (activeSeller && !sellerProducts.length && !sellerOrders.length) loadSellerData(activeSeller);
   }
 }
 window.addEventListener('hashchange', syncRoute);
 
 U.onAuthStateChanged(auth, async u => {
+  const route = location.hash.toLowerCase();
   if (!u) {
-    isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false; authReady = true;
-    if (location.hash.toLowerCase() === '#admin') renderAdmin();
+    isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false;
+    activeSeller = null; verifiedSellerId = null; sLoginBusy = false;
+    authReady = true;
+    if (route === '#admin') renderAdmin();
+    if (route === '#seller') renderSeller();
     return;
   }
+
+  if (route === '#seller') {
+    if (verifiedSellerId && activeSeller && activeSeller.authUid === u.uid) { authReady = true; return; }
+    try {
+      const resolved = await resolveActiveSeller(u.uid);
+      activeSeller = resolved; verifiedSellerId = resolved ? resolved.id : null;
+      sLoginBusy = false; sLoginPass = ''; authReady = true;
+      renderSeller();
+      if (resolved) await loadSellerData(resolved);
+    } catch {
+      authReady = true; sLoginBusy = false;
+      renderSeller();
+    }
+    return;
+  }
+
   const alreadyVerified = verifiedUid === u.uid && isAdmin;
   if (alreadyVerified) {
-    // Keep the signed-in admin dashboard open on wake-up / token refresh
     adminUser = u; authReady = true; loginBusy = false;
     try {
       const snap = await F.getDoc(F.doc(db, 'admins', u.uid));
       if (!snap.exists()) {
         isAdmin = false; adminUser = null; verifiedUid = null;
-        const msg = 'This account is not an admin. Its user ID is ' + u.uid;
         await U.signOut(auth);
-        if (location.hash.toLowerCase() === '#admin') renderAdmin(msg);
+        if (route === '#admin') renderAdmin('This account is not an admin. Its user ID is ' + u.uid);
       }
-    } catch {
-      // Transient wake-up/network error: keep verified session intact
-    }
+    } catch {}
     return;
   }
   let docSnap = null;
-  try {
-    docSnap = await F.getDoc(F.doc(db, 'admins', u.uid));
-  } catch {
-    // Network/connection hiccup — do NOT sign out the admin
+  try { docSnap = await F.getDoc(F.doc(db, 'admins', u.uid)); }
+  catch {
     authReady = true; loginBusy = false;
-    if (location.hash.toLowerCase() === '#admin') renderAdmin('Could not verify admin access. Check your connection and try again.');
+    if (route === '#admin') renderAdmin('Could not verify admin access. Check your connection and try again.');
     return;
   }
   if (!docSnap.exists()) {
     isAdmin = false; adminUser = null; verifiedUid = null; loginBusy = false; authReady = true;
-    const msg = 'This account is not an admin. Its user ID is ' + u.uid;
-    await U.signOut(auth);
-    if (location.hash.toLowerCase() === '#admin') renderAdmin(msg);
+    if (route === '#admin') {
+      const msg = 'This account is not an admin. Its user ID is ' + u.uid;
+      await U.signOut(auth);
+      renderAdmin(msg);
+    }
     return;
   }
   isAdmin = true; adminUser = u; verifiedUid = u.uid; loginBusy = false; loginPassword = ''; authReady = true;
-  if (location.hash.toLowerCase() === '#admin') {
+  if (route === '#admin') {
     renderAdmin();
     clearInterval(adminTimer);
     adminTimer = setInterval(() => {
