@@ -391,6 +391,19 @@
     .backdrop { position: static; background: #fff; padding: 0; }
     .modal { border: 0; box-shadow: none; max-height: none; max-width: none; }
   }
+  .qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .qr-box { background: #fff; padding: 10px; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 1px 3px rgba(15,23,42,.08); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .qr-box canvas { display: block; width: 132px; height: 132px; image-rendering: pixelated; }
+  .qr-box-lg canvas { width: 164px; height: 164px; }
+  .social-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  @media (max-width: 520px) { .social-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .soc-btn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none; border: 0; cursor: pointer; transition: opacity 150ms ease; }
+  .soc-btn:hover { opacity: .9; }
+  .soc-wa { background: #059669; color: #fff; }
+  .soc-fb { background: #2563eb; color: #fff; }
+  .soc-sc { background: #facc15; color: #0f172a; }
+  .soc-tg { background: #0ea5e9; color: #fff; }
+  .qr-status { font-size: 11px; font-weight: 500; color: #0f766e; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 6px; padding: 6px 10px; margin-top: 8px; text-align: center; }
 </style>
 <script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
@@ -400,8 +413,8 @@
     <div style="width:56px;height:56px;border-radius:50%;background:rgba(244,63,94,0.15);color:#fb7185;display:grid;place-items:center;margin:0 auto 16px;border:1px solid rgba(244,63,94,0.3)">
       <svg width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 2.829a4.978 4.978 0 01-1.414-2.83m-1.414 5.658a9 9 0 01-2.167-9.238m7.071 7.071L3 3l3.536 3.536"/></svg>
     </div>
-    <h2 style="font-size:20px;font-weight:700;margin-bottom:8px">No Internet Connection</h2>
-    <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:24px">NEENA Shop requires an active internet connection for admin, seller portal, and storefront operations to ensure secure live inventory and order synchronization.</p>
+    <h2 style="font-size:20px;font-weight:700;margin-bottom:8px">Neena shop requires an active Internet connection</h2>
+    <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:24px">Neena shop requires an active Internet connection for admin, seller portal, and storefront operations to ensure secure live inventory and order synchronization.</p>
     <button type="button" class="btn btn-primary" id="btn-reconnect" style="width:100%;background:#0d9488;color:#fff;height:44px;font-size:14px;font-weight:600">Try reconnecting</button>
   </div>
 </div>
@@ -569,6 +582,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+<script>/* qrcodegen (MIT) */var qrcodegen;(C=>{const m=class l{constructor(t,o,e,s){if(this.version=t,this.errorCorrectionLevel=o,this.modules=[],this.isFunction=[],t<l.MIN_VERSION||t>l.MAX_VERSION)throw new RangeError("Version value out of range");if(s<-1||s>7)throw new RangeError("Mask value out of range");this.size=t*4+17;let r=[];for(let i=0;i<this.size;i++)r.push(!1);for(let i=0;i<this.size;i++)this.modules.push(r.slice()),this.isFunction.push(r.slice());this.drawFunctionPatterns();const a=this.addEccAndInterleave(e);if(this.drawCodewords(a),s==-1){let i=1e9;for(let u=0;u<8;u++){this.applyMask(u),this.drawFormatBits(u);const h=this.getPenaltyScore();h<i&&(s=u,i=h),this.applyMask(u)}}f(0<=s&&s<=7),this.mask=s,this.applyMask(s),this.drawFormatBits(s),this.isFunction=[]}static encodeText(t,o){const e=C.QrSegment.makeSegments(t);return l.encodeSegments(e,o)}static encodeBinary(t,o){const e=C.QrSegment.makeBytes(t);return l.encodeSegments([e],o)}static encodeSegments(t,o,e=1,s=40,r=-1,a=!0){if(!(l.MIN_VERSION<=e&&e<=s&&s<=l.MAX_VERSION)||r<-1||r>7)throw new RangeError("Invalid value");let i,u;for(i=e;;i++){const c=l.getNumDataCodewords(i,o)*8,E=N.getTotalBits(t,i);if(E<=c){u=E;break}if(i>=s)throw new RangeError("Data too long")}for(const c of[l.Ecc.MEDIUM,l.Ecc.QUARTILE,l.Ecc.HIGH])a&&u<=l.getNumDataCodewords(i,c)*8&&(o=c);let h=[];for(const c of t){n(c.mode.modeBits,4,h),n(c.numChars,c.mode.numCharCountBits(i),h);for(const E of c.getData())h.push(E)}f(h.length==u);const P=l.getNumDataCodewords(i,o)*8;f(h.length<=P),n(0,Math.min(4,P-h.length),h),n(0,(8-h.length%8)%8,h),f(h.length%8==0);for(let c=236;h.length<P;c^=253)n(c,8,h);let M=[];for(;M.length*8<h.length;)M.push(0);return h.forEach((c,E)=>M[E>>>3]|=c<<7-(E&7)),new l(i,o,M,r)}getModule(t,o){return 0<=t&&t<this.size&&0<=o&&o<this.size&&this.modules[o][t]}getModules(){return this.modules}drawFunctionPatterns(){for(let e=0;e<this.size;e++)this.setFunctionModule(6,e,e%2==0),this.setFunctionModule(e,6,e%2==0);this.drawFinderPattern(3,3),this.drawFinderPattern(this.size-4,3),this.drawFinderPattern(3,this.size-4);const t=this.getAlignmentPatternPositions(),o=t.length;for(let e=0;e<o;e++)for(let s=0;s<o;s++)e==0&&s==0||e==0&&s==o-1||e==o-1&&s==0||this.drawAlignmentPattern(t[e],t[s]);this.drawFormatBits(0),this.drawVersion()}drawFormatBits(t){const o=this.errorCorrectionLevel.formatBits<<3|t;let e=o;for(let r=0;r<10;r++)e=e<<1^(e>>>9)*1335;const s=(o<<10|e)^21522;f(s>>>15==0);for(let r=0;r<=5;r++)this.setFunctionModule(8,r,g(s,r));this.setFunctionModule(8,7,g(s,6)),this.setFunctionModule(8,8,g(s,7)),this.setFunctionModule(7,8,g(s,8));for(let r=9;r<15;r++)this.setFunctionModule(14-r,8,g(s,r));for(let r=0;r<8;r++)this.setFunctionModule(this.size-1-r,8,g(s,r));for(let r=8;r<15;r++)this.setFunctionModule(8,this.size-15+r,g(s,r));this.setFunctionModule(8,this.size-8,!0)}drawVersion(){if(this.version<7)return;let t=this.version;for(let e=0;e<12;e++)t=t<<1^(t>>>11)*7973;const o=this.version<<12|t;f(o>>>18==0);for(let e=0;e<18;e++){const s=g(o,e),r=this.size-11+e%3,a=Math.floor(e/3);this.setFunctionModule(r,a,s),this.setFunctionModule(a,r,s)}}drawFinderPattern(t,o){for(let e=-4;e<=4;e++)for(let s=-4;s<=4;s++){const r=Math.max(Math.abs(s),Math.abs(e)),a=t+s,i=o+e;0<=a&&a<this.size&&0<=i&&i<this.size&&this.setFunctionModule(a,i,r!=2&&r!=4)}}drawAlignmentPattern(t,o){for(let e=-2;e<=2;e++)for(let s=-2;s<=2;s++)this.setFunctionModule(t+s,o+e,Math.max(Math.abs(s),Math.abs(e))!=1)}setFunctionModule(t,o,e){this.modules[o][t]=e,this.isFunction[o][t]=!0}addEccAndInterleave(t){const o=this.version,e=this.errorCorrectionLevel;if(t.length!=l.getNumDataCodewords(o,e))throw new RangeError("Invalid argument");const s=l.NUM_ERROR_CORRECTION_BLOCKS[e.ordinal][o],r=l.ECC_CODEWORDS_PER_BLOCK[e.ordinal][o],a=Math.floor(l.getNumRawDataModules(o)/8),i=s-a%s,u=Math.floor(a/s);let h=[];const P=l.reedSolomonComputeDivisor(r);for(let c=0,E=0;c<s;c++){let R=t.slice(E,E+u-r+(c<i?0:1));E+=R.length;const I=l.reedSolomonComputeRemainder(R,P);c<i&&R.push(0),h.push(R.concat(I))}let M=[];for(let c=0;c<h[0].length;c++)h.forEach((E,R)=>{(c!=u-r||R>=i)&&M.push(E[c])});return f(M.length==a),M}drawCodewords(t){if(t.length!=Math.floor(l.getNumRawDataModules(this.version)/8))throw new RangeError("Invalid argument");let o=0;for(let e=this.size-1;e>=1;e-=2){e==6&&(e=5);for(let s=0;s<this.size;s++)for(let r=0;r<2;r++){const a=e-r,u=(e+1&2)==0?this.size-1-s:s;!this.isFunction[u][a]&&o<t.length*8&&(this.modules[u][a]=g(t[o>>>3],7-(o&7)),o++)}}f(o==t.length*8)}applyMask(t){if(t<0||t>7)throw new RangeError("Mask value out of range");for(let o=0;o<this.size;o++)for(let e=0;e<this.size;e++){let s;switch(t){case 0:s=(e+o)%2==0;break;case 1:s=o%2==0;break;case 2:s=e%3==0;break;case 3:s=(e+o)%3==0;break;case 4:s=(Math.floor(e/3)+Math.floor(o/2))%2==0;break;case 5:s=e*o%2+e*o%3==0;break;case 6:s=(e*o%2+e*o%3)%2==0;break;case 7:s=((e+o)%2+e*o%3)%2==0;break;default:throw new Error("Unreachable")}!this.isFunction[o][e]&&s&&(this.modules[o][e]=!this.modules[o][e])}}getPenaltyScore(){let t=0;for(let r=0;r<this.size;r++){let a=!1,i=0,u=[0,0,0,0,0,0,0];for(let h=0;h<this.size;h++)this.modules[r][h]==a?(i++,i==5?t+=l.PENALTY_N1:i>5&&t++):(this.finderPenaltyAddHistory(i,u),a||(t+=this.finderPenaltyCountPatterns(u)*l.PENALTY_N3),a=this.modules[r][h],i=1);t+=this.finderPenaltyTerminateAndCount(a,i,u)*l.PENALTY_N3}for(let r=0;r<this.size;r++){let a=!1,i=0,u=[0,0,0,0,0,0,0];for(let h=0;h<this.size;h++)this.modules[h][r]==a?(i++,i==5?t+=l.PENALTY_N1:i>5&&t++):(this.finderPenaltyAddHistory(i,u),a||(t+=this.finderPenaltyCountPatterns(u)*l.PENALTY_N3),a=this.modules[h][r],i=1);t+=this.finderPenaltyTerminateAndCount(a,i,u)*l.PENALTY_N3}for(let r=0;r<this.size-1;r++)for(let a=0;a<this.size-1;a++){const i=this.modules[r][a];i==this.modules[r][a+1]&&i==this.modules[r+1][a]&&i==this.modules[r+1][a+1]&&(t+=l.PENALTY_N2)}let o=0;for(const r of this.modules)o=r.reduce((a,i)=>a+(i?1:0),o);const e=this.size*this.size,s=Math.ceil(Math.abs(o*20-e*10)/e)-1;return f(0<=s&&s<=9),t+=s*l.PENALTY_N4,f(0<=t&&t<=2568888),t}getAlignmentPatternPositions(){if(this.version==1)return[];{const t=Math.floor(this.version/7)+2,o=this.version==32?26:Math.ceil((this.version*4+4)/(t*2-2))*2;let e=[6];for(let s=this.size-7;e.length<t;s-=o)e.splice(1,0,s);return e}}static getNumRawDataModules(t){if(t<l.MIN_VERSION||t>l.MAX_VERSION)throw new RangeError("Version number out of range");let o=(16*t+128)*t+64;if(t>=2){const e=Math.floor(t/7)+2;o-=(25*e-10)*e-55,t>=7&&(o-=36)}return f(208<=o&&o<=29648),o}static getNumDataCodewords(t,o){return Math.floor(l.getNumRawDataModules(t)/8)-l.ECC_CODEWORDS_PER_BLOCK[o.ordinal][t]*l.NUM_ERROR_CORRECTION_BLOCKS[o.ordinal][t]}static reedSolomonComputeDivisor(t){if(t<1||t>255)throw new RangeError("Degree out of range");let o=[];for(let s=0;s<t-1;s++)o.push(0);o.push(1);let e=1;for(let s=0;s<t;s++){for(let r=0;r<o.length;r++)o[r]=l.reedSolomonMultiply(o[r],e),r+1<o.length&&(o[r]^=o[r+1]);e=l.reedSolomonMultiply(e,2)}return o}static reedSolomonComputeRemainder(t,o){let e=o.map(s=>0);for(const s of t){const r=s^e.shift();e.push(0),o.forEach((a,i)=>e[i]^=l.reedSolomonMultiply(a,r))}return e}static reedSolomonMultiply(t,o){if(t>>>8||o>>>8)throw new RangeError("Byte out of range");let e=0;for(let s=7;s>=0;s--)e=e<<1^(e>>>7)*285,e^=(o>>>s&1)*t;return f(e>>>8==0),e}finderPenaltyCountPatterns(t){const o=t[1];f(o<=this.size*3);const e=o>0&&t[2]==o&&t[3]==o*3&&t[4]==o&&t[5]==o;return(e&&t[0]>=o*4&&t[6]>=o?1:0)+(e&&t[6]>=o*4&&t[0]>=o?1:0)}finderPenaltyTerminateAndCount(t,o,e){return t&&(this.finderPenaltyAddHistory(o,e),o=0),o+=this.size,this.finderPenaltyAddHistory(o,e),this.finderPenaltyCountPatterns(e)}finderPenaltyAddHistory(t,o){o[0]==0&&(t+=this.size),o.pop(),o.unshift(t)}};m.MIN_VERSION=1,m.MAX_VERSION=40,m.PENALTY_N1=3,m.PENALTY_N2=3,m.PENALTY_N3=40,m.PENALTY_N4=10,m.ECC_CODEWORDS_PER_BLOCK=[[-1,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],[-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28],[-1,13,22,18,26,18,24,18,22,20,24,28,26,24,20,30,24,28,28,26,30,28,30,30,30,30,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],[-1,17,28,22,16,22,28,26,26,24,28,24,28,22,24,24,30,28,28,26,28,30,24,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30]],m.NUM_ERROR_CORRECTION_BLOCKS=[[-1,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25],[-1,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49],[-1,1,1,2,2,4,4,6,6,8,8,8,10,12,16,12,17,16,18,21,20,23,23,25,27,29,34,34,35,38,40,43,45,48,51,53,56,59,62,65,68],[-1,1,1,2,4,4,4,5,6,8,8,11,11,16,16,18,16,19,21,25,25,25,34,30,32,35,37,40,42,45,48,51,54,57,60,63,66,70,74,77,81]];let p=m;C.QrCode=m;function n(A,t,o){if(t<0||t>31||A>>>t)throw new RangeError("Value out of range");for(let e=t-1;e>=0;e--)o.push(A>>>e&1)}function g(A,t){return(A>>>t&1)!=0}function f(A){if(!A)throw new Error("Assertion error")}const w=class d{constructor(t,o,e){if(this.mode=t,this.numChars=o,this.bitData=e,o<0)throw new RangeError("Invalid argument");this.bitData=e.slice()}static makeBytes(t){let o=[];for(const e of t)n(e,8,o);return new d(d.Mode.BYTE,t.length,o)}static makeNumeric(t){if(!d.isNumeric(t))throw new RangeError("String contains non-numeric characters");let o=[];for(let e=0;e<t.length;){const s=Math.min(t.length-e,3);n(parseInt(t.substring(e,e+s),10),s*3+1,o),e+=s}return new d(d.Mode.NUMERIC,t.length,o)}static makeAlphanumeric(t){if(!d.isAlphanumeric(t))throw new RangeError("String contains unencodable characters in alphanumeric mode");let o=[],e;for(e=0;e+2<=t.length;e+=2){let s=d.ALPHANUMERIC_CHARSET.indexOf(t.charAt(e))*45;s+=d.ALPHANUMERIC_CHARSET.indexOf(t.charAt(e+1)),n(s,11,o)}return e<t.length&&n(d.ALPHANUMERIC_CHARSET.indexOf(t.charAt(e)),6,o),new d(d.Mode.ALPHANUMERIC,t.length,o)}static makeSegments(t){return t==""?[]:d.isNumeric(t)?[d.makeNumeric(t)]:d.isAlphanumeric(t)?[d.makeAlphanumeric(t)]:[d.makeBytes(d.toUtf8ByteArray(t))]}static makeEci(t){let o=[];if(t<0)throw new RangeError("ECI assignment value out of range");if(t<128)n(t,8,o);else if(t<16384)n(2,2,o),n(t,14,o);else if(t<1e6)n(6,3,o),n(t,21,o);else throw new RangeError("ECI assignment value out of range");return new d(d.Mode.ECI,0,o)}static isNumeric(t){return d.NUMERIC_REGEX.test(t)}static isAlphanumeric(t){return d.ALPHANUMERIC_REGEX.test(t)}getData(){return this.bitData.slice()}static getTotalBits(t,o){let e=0;for(const s of t){const r=s.mode.numCharCountBits(o);if(s.numChars>=1<<r)return 1/0;e+=4+r+s.bitData.length}return e}static toUtf8ByteArray(t){t=encodeURI(t);let o=[];for(let e=0;e<t.length;e++)t.charAt(e)!="%"?o.push(t.charCodeAt(e)):(o.push(parseInt(t.substring(e+1,e+3),16)),e+=2);return o}};w.NUMERIC_REGEX=/^[0-9]*$/,w.ALPHANUMERIC_REGEX=/^[A-Z0-9 $%*+.\/:-]*$/,w.ALPHANUMERIC_CHARSET="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";let N=w;C.QrSegment=w})(qrcodegen||(qrcodegen={})),(C=>{let m;(p=>{const n=class{constructor(w,N){this.ordinal=w,this.formatBits=N}};n.LOW=new n(0,1),n.MEDIUM=new n(1,0),n.QUARTILE=new n(2,3),n.HIGH=new n(3,2);let g=n;p.Ecc=n})(m=C.QrCode||(C.QrCode={}))})(qrcodegen||(qrcodegen={})),(C=>{let m;(p=>{const n=class{constructor(w,N){this.modeBits=w,this.numBitsCharCount=N}numCharCountBits(w){return this.numBitsCharCount[Math.floor((w+7)/17)]}};n.NUMERIC=new n(1,[10,12,14]),n.ALPHANUMERIC=new n(2,[9,11,13]),n.BYTE=new n(4,[8,16,16]),n.KANJI=new n(8,[8,10,12]),n.ECI=new n(7,[0,0,0]);let g=n;p.Mode=n})(m=C.QrSegment||(C.QrSegment={}))})(qrcodegen||(qrcodegen={})),window.__qrcodegen=qrcodegen;</script>
 <script type="module">
 const V = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const [A, U, F] = await Promise.all(['app', 'auth', 'firestore'].map(n => import(V + 'firebase-' + n + '.js')));
@@ -1814,7 +1828,7 @@ function renderAdmin(loginErr = '') {
           <td class="num tabular" style="font-size:12px;white-space:nowrap">${isSP ? `<strong style="color:#115e59">${money(split.adminShare)}</strong> <span style="color:var(--ink-2);font-weight:500">(${rate}%)</span>` : `<span style="color:var(--muted);font-weight:500">100%</span>`}</td>
           <td class="num tabular" style="color:${p.stock == 0 ? 'var(--danger)' : p.stock <= lowThresh ? 'var(--warn)' : 'inherit'}">${esc(p.stock)}</td>
           <td>${stHtml}</td>
-          <td class="num" style="white-space:nowrap">${ap !== 'approved' ? `<button type="button" class="btn btn-sm" style="background:#047857;color:#fff;margin-right:4px" data-adm-approve="${esc(p.id)}">Approve</button>` : ''}${(ap === 'pending' || (ap === 'approved' && isSP)) ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:4px" data-adm-reject="${esc(p.id)}">Reject</button>` : ''}<button type="button" class="btn btn-teal btn-sm" data-adm-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-adm-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-adm-del="${esc(p.id)}">Delete</button></td>
+          <td class="num" style="white-space:nowrap">${ap !== 'approved' ? `<button type="button" class="btn btn-sm" style="background:#047857;color:#fff;margin-right:4px" data-adm-approve="${esc(p.id)}">Approve</button>` : ''}${(ap === 'pending' || (ap === 'approved' && isSP)) ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-right:4px" data-adm-reject="${esc(p.id)}">Reject</button>` : ''}<button type="button" class="btn btn-outline btn-sm" data-adm-url="${esc(p.id)}" style="margin-right:4px">URL / QR</button><button type="button" class="btn btn-teal btn-sm" data-adm-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-adm-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-adm-del="${esc(p.id)}">Delete</button></td>
         </tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>${adminProducts.length ? `No ${esc(admProdFilter)} products right now.` : 'No products yet. Add your first product to begin.'}</p></div>`}`;
@@ -1839,7 +1853,7 @@ function renderAdmin(loginErr = '') {
         const st = sStats.bySeller[s.id] || { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
         const delText = s.deliveryFee === undefined || s.deliveryFee === null ? '<span style="color:var(--muted)">Default</span>' : Number(s.deliveryFee) === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(s.deliveryFee);
         return `<tr>
-          <td><strong>${esc(s.username)}</strong><div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></td>
+          <td><strong>${esc(s.username)}</strong><div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button><button type="button" style="border:0;background:none;padding:0;color:var(--ink-2);font-size:11px;font-weight:600;cursor:pointer" data-qr-title="${esc(s.username + `'s Store on NEENA Shop`)}" data-qr-url="${esc(sellerPageUrl(s))}">QR &amp; Share</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></td>
           <td><span style="font-size:12px;font-weight:600;color:${s.active ? 'var(--ok)' : 'var(--muted)'}"><span class="status-dot" style="background:${s.active ? '#10b981' : '#94a3b8'}"></span>${s.active ? 'Active' : 'Suspended'}</span></td>
           <td class="num tabular"><button type="button" data-adm-share-dlg="${esc(s.id)}" title="Change admin share % for this seller" style="border:0;background:none;padding:2px 6px;border-radius:4px;font-weight:600;color:var(--ink-2);cursor:pointer">${esc(s.commissionRate ?? defaultCommRate())}% ✎</button></td>
           <td class="num tabular" style="font-size:12px;white-space:nowrap">${delText}</td>
@@ -2227,23 +2241,156 @@ function openProductDlg(p = null, sellerCtx = null) {
   showBack('admin-dlg-backdrop');
 }
 
-function openSellerProdUrlDlg(p) {
+function renderQrToCanvas(canvas, text, px = 300) {
+  if (!canvas || !window.__qrcodegen) return;
+  try {
+    const qr = window.__qrcodegen.QrCode.encodeText(String(text || ''), window.__qrcodegen.QrCode.Ecc.MEDIUM);
+    const border = 3;
+    const total = qr.size + border * 2;
+    const scale = Math.max(1, Math.floor(px / total));
+    const dim = total * scale;
+    canvas.width = dim;
+    canvas.height = dim;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, dim, dim);
+    ctx.fillStyle = '#0f172a';
+    for (let y = 0; y < qr.size; y++) {
+      for (let x = 0; x < qr.size; x++) {
+        if (qr.getModule(x, y)) ctx.fillRect((x + border) * scale, (y + border) * scale, scale, scale);
+      }
+    }
+  } catch {}
+}
+
+function socialLinksHtml(title, url) {
+  const wa = `https://api.whatsapp.com/send?text=${encodeURIComponent(`Check out ${title}: ${url}`)}`;
+  const fb = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
+  const sc = `https://www.snapchat.com/scan?attachmentUrl=${encodeURIComponent(url)}`;
+  const tg = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`Check out ${title}`)}`;
+  return `<div class="social-grid">
+    <a class="soc-btn soc-wa" data-soc-wa href="${esc(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+    <a class="soc-btn soc-fb" data-soc-fb href="${esc(fb)}" target="_blank" rel="noopener noreferrer">Facebook</a>
+    <a class="soc-btn soc-sc" data-soc-sc href="${esc(sc)}" target="_blank" rel="noopener noreferrer">Snapchat</a>
+    <a class="soc-btn soc-tg" data-soc-tg href="${esc(tg)}" target="_blank" rel="noopener noreferrer">Telegram</a>
+  </div>`;
+}
+
+function syncShareSocialLinks(container, title, url) {
+  if (!container) return;
+  const wa = container.querySelector('[data-soc-wa]');
+  const fb = container.querySelector('[data-soc-fb]');
+  const sc = container.querySelector('[data-soc-sc]');
+  const tg = container.querySelector('[data-soc-tg]');
+  if (wa) wa.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(`Check out ${title}: ${url}`)}`;
+  if (fb) fb.href = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
+  if (sc) sc.href = `https://www.snapchat.com/scan?attachmentUrl=${encodeURIComponent(url)}`;
+  if (tg) tg.href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`Check out ${title}`)}`;
+}
+
+function setQrStatusMsg(msg) {
+  const el = $('#qr-status-msg');
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = !msg;
+  if (msg) setTimeout(() => { if (el.textContent === msg) el.hidden = true; }, 3800);
+}
+
+function downloadQrFromCanvas(canvas, label) {
+  if (!canvas) return;
+  const slugName = slugProduct(label || 'neena') || 'neena';
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `neena-qr-${slugName}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setQrStatusMsg('QR code PNG downloaded.');
+}
+
+async function shareQrFromCanvas(canvas, title, url) {
+  if (!canvas) return;
+  const slugName = slugProduct(title || 'neena') || 'neena';
+  try {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (blob && typeof navigator !== 'undefined' && navigator.share) {
+      const file = new File([blob], `neena-qr-${slugName}.png`, { type: 'image/png' });
+      const canFiles = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+      if (canFiles) {
+        await navigator.share({ title, text: `Scan or open ${title}: ${url}`, files: [file] });
+        setQrStatusMsg('QR code shared.');
+        return;
+      }
+      await navigator.share({ title, text: `Check out ${title}`, url });
+      setQrStatusMsg('Link shared.');
+      return;
+    }
+    downloadQrFromCanvas(canvas, title);
+    await copyText(url);
+    setQrStatusMsg('QR PNG downloaded & link copied — attach it in WhatsApp, Facebook, Snapchat, or Telegram.');
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    downloadQrFromCanvas(canvas, title);
+  }
+}
+
+function openQrShareDlg(title, url) {
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>QR Code &amp; Share</h2><small style="color:var(--muted)">${esc(title)}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <div class="modal-body" id="qr-share-body" data-qr-title="${esc(title)}" data-qr-url="${esc(url)}">
+      <div class="qr-card" style="margin-bottom:14px">
+        <div class="qr-box qr-box-lg"><canvas id="qr-dlg-canvas"></canvas></div>
+        <div style="font-family:monospace;font-size:12px;color:var(--ink-2);word-break:break-all;text-align:center">${esc(url)}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(url)}" data-copy-lbl="URL copied">Copy URL</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-qr-save">Save QR PNG</button>
+          <button type="button" class="btn btn-teal btn-sm" id="btn-qr-share">Share QR</button>
+        </div>
+      </div>
+      <div id="qr-status-msg" class="qr-status" hidden></div>
+      <div style="padding-top:12px;margin-top:12px;border-top:1px solid var(--border)">
+        <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:8px">Share on social &amp; messaging</div>
+        ${socialLinksHtml(title, url)}
+        <p style="font-size:11px;color:var(--muted);margin-top:8px">Tap <strong>Share QR</strong> to send the QR image directly on mobile, or <strong>Save QR PNG</strong> to share it manually.</p>
+      </div>
+      <div style="display:flex;justify-content:flex-end;padding-top:12px;margin-top:14px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Close</button>
+      </div>
+    </div>`;
+  showBack('admin-dlg-backdrop');
+  renderQrToCanvas($('#qr-dlg-canvas'), url, 320);
+}
+
+function openSellerProdUrlDlg(p, mode = 'seller') {
   const initialSlug = p.slug || slugProduct(p.name) || '';
   const preview = productPageUrl({ id: p.id, slug: initialSlug });
   const ap = prodApprovalStatus(p), isLive = ap === 'approved' && p.visible !== false;
-  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>Create individual product URL</h2><small style="color:var(--muted)">${esc(p.name)}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
-    <form class="modal-body" id="sel-prod-url-form" data-id="${esc(p.id)}">
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>Product URL &amp; QR code</h2><small style="color:var(--muted)">${esc(p.name)}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <form class="modal-body" id="sel-prod-url-form" data-id="${esc(p.id)}" data-mode="${esc(mode)}">
       ${!isLive ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;font-size:12px">${ap === 'pending' ? 'Pending admin approval. Shoppers can open this URL once approved.' : ap === 'rejected' ? 'Rejected. Update and resubmit this product so shoppers can view the URL.' : 'Product is currently hidden.'}</div>` : ''}
       <div class="alert alert-err" id="sel-url-err" hidden></div>
       <div class="field"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><label style="margin:0">Custom URL slug (optional)</label><div style="display:flex;gap:8px;font-size:11px"><button type="button" id="sel-url-use-name" style="border:0;background:none;color:var(--accent);font-weight:600;cursor:pointer;padding:0">Use name</button><button type="button" id="sel-url-use-id" style="border:0;background:none;color:var(--muted);cursor:pointer;padding:0">Use ID</button></div></div>
         <input class="input" name="slug" id="sel-url-slug-inp" maxlength="60" value="${esc(initialSlug)}" placeholder="${esc(p.id)}" style="font-family:monospace;font-size:12px">
       </div>
-      <div style="background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin-bottom:14px">
-        <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;margin-bottom:4px">Shareable product URL</div>
-        <div id="sel-url-preview" style="font-family:monospace;font-size:12px;word-break:break-all;margin-bottom:8px">${esc(preview)}</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(productPageUrl(p))}" data-copy-lbl="Current product URL copied">Copy current</button>
-          ${isLive ? `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(productPageUrl(p))}">Open product ↗</a>` : ''}
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:14px">
+        <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;margin-bottom:8px">Shareable product URL &amp; QR Code</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+          <div class="qr-box"><canvas id="sel-url-qr-canvas"></canvas></div>
+          <div style="flex:1;min-width:170px">
+            <div id="sel-url-preview" style="font-family:monospace;font-size:12px;word-break:break-all;margin-bottom:8px">${esc(preview)}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-prod-copy-url" data-copy-url="${esc(preview)}" data-copy-lbl="Product URL copied">Copy URL</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-prod-qr-save">Save QR</button>
+              <button type="button" class="btn btn-teal btn-sm" id="btn-prod-qr-share">Share QR</button>
+              ${isLive ? `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(productPageUrl(p))}">Open ↗</a>` : ''}
+            </div>
+          </div>
+        </div>
+        <div id="qr-status-msg" class="qr-status" hidden></div>
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+          <div style="font-size:11px;font-weight:600;color:var(--ink);margin-bottom:6px">Share on social &amp; messaging</div>
+          <div id="prod-url-socials">${socialLinksHtml(`${p.name} on NEENA Shop`, preview)}</div>
+          <p style="font-size:11px;color:var(--muted);margin-top:6px">Tap <strong>Share QR</strong> to send the QR image directly on mobile, or <strong>Save QR</strong> to download PNG.</p>
         </div>
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
@@ -2252,6 +2399,7 @@ function openSellerProdUrlDlg(p) {
       </div>
     </form>`;
   showBack('admin-dlg-backdrop');
+  renderQrToCanvas($('#sel-url-qr-canvas'), preview, 280);
 }
 
 function openQuickStockDlg(p, mode = 'admin') {
@@ -2426,6 +2574,7 @@ $('#admin-view').addEventListener('click', async e => {
   if (e.target.closest('[data-adm-signout]')) { adminMenuOpen = false; oStatusOpen = false; verifiedUid = null; isAdmin = false; adminUser = null; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-adm-order]'); if (oBtn) { const o = adminOrders.find(x => x.id === oBtn.dataset.admOrder); if (o) openOrderDlg(o); return; }
   const qBtn = e.target.closest('[data-adm-qstock]'); if (qBtn) { const p = adminProducts.find(x => x.id === qBtn.dataset.admQstock); if (p) openQuickStockDlg(p, 'admin'); return; }
+  const auBtn = e.target.closest('[data-adm-url]'); if (auBtn) { const p = adminProducts.find(x => x.id === auBtn.dataset.admUrl); if (p) openSellerProdUrlDlg(p, 'admin'); return; }
   const pBtn = e.target.closest('[data-adm-prod]'); if (pBtn) { openProductDlg(pBtn.dataset.admProd ? adminProducts.find(x => x.id === pBtn.dataset.admProd) : null); return; }
   const sBtn = e.target.closest('[data-adm-seller]'); if (sBtn) { openSellerDlg(sBtn.dataset.admSeller ? adminSellers.find(x => x.id === sBtn.dataset.admSeller) : null); return; }
   const shBtn = e.target.closest('[data-adm-share-dlg]'); if (shBtn) { openShareRateDlg(shBtn.dataset.admShareDlg ? adminSellers.find(x => x.id === shBtn.dataset.admShareDlg) : null); return; }
@@ -2590,20 +2739,60 @@ $('#admin-dlg').addEventListener('click', async e => {
   }
   if (e.target.closest('#sel-url-use-name')) {
     const form = $('#sel-prod-url-form'), inp = $('#sel-url-slug-inp');
-    const p = sellerProducts.find(x => x.id === form?.dataset.id);
+    const list = form?.dataset.mode === 'admin' ? adminProducts : sellerProducts;
+    const p = list.find(x => x.id === form?.dataset.id);
     if (inp && p) {
       inp.value = slugProduct(p.name);
-      const pv = $('#sel-url-preview'); if (pv) pv.textContent = productPageUrl({ id: p.id, slug: inp.value });
+      const nextUrl = productPageUrl({ id: p.id, slug: inp.value });
+      const pv = $('#sel-url-preview'); if (pv) pv.textContent = nextUrl;
+      const cp = $('#btn-prod-copy-url'); if (cp) cp.dataset.copyUrl = nextUrl;
+      renderQrToCanvas($('#sel-url-qr-canvas'), nextUrl, 280);
+      syncShareSocialLinks($('#prod-url-socials'), `${p.name} on NEENA Shop`, nextUrl);
     }
     return;
   }
   if (e.target.closest('#sel-url-use-id')) {
     const form = $('#sel-prod-url-form'), inp = $('#sel-url-slug-inp');
-    const p = sellerProducts.find(x => x.id === form?.dataset.id);
+    const list = form?.dataset.mode === 'admin' ? adminProducts : sellerProducts;
+    const p = list.find(x => x.id === form?.dataset.id);
     if (inp && p) {
       inp.value = '';
-      const pv = $('#sel-url-preview'); if (pv) pv.textContent = productPageUrl({ id: p.id, slug: '' });
+      const nextUrl = productPageUrl({ id: p.id, slug: '' });
+      const pv = $('#sel-url-preview'); if (pv) pv.textContent = nextUrl;
+      const cp = $('#btn-prod-copy-url'); if (cp) cp.dataset.copyUrl = nextUrl;
+      renderQrToCanvas($('#sel-url-qr-canvas'), nextUrl, 280);
+      syncShareSocialLinks($('#prod-url-socials'), `${p.name} on NEENA Shop`, nextUrl);
     }
+    return;
+  }
+  const qrBtn = e.target.closest('[data-qr-url]');
+  if (qrBtn) {
+    openQrShareDlg(qrBtn.dataset.qrTitle || 'NEENA Shop', qrBtn.dataset.qrUrl);
+    return;
+  }
+  if (e.target.closest('#btn-qr-save')) {
+    const body = $('#qr-share-body');
+    downloadQrFromCanvas($('#qr-dlg-canvas'), body?.dataset.qrTitle || 'neena');
+    return;
+  }
+  if (e.target.closest('#btn-qr-share')) {
+    const body = $('#qr-share-body');
+    await shareQrFromCanvas($('#qr-dlg-canvas'), body?.dataset.qrTitle || 'NEENA Shop', body?.dataset.qrUrl || '');
+    return;
+  }
+  if (e.target.closest('#btn-prod-qr-save')) {
+    const form = $('#sel-prod-url-form');
+    const list = form?.dataset.mode === 'admin' ? adminProducts : sellerProducts;
+    const p = list.find(x => x.id === form?.dataset.id);
+    downloadQrFromCanvas($('#sel-url-qr-canvas'), p?.slug || p?.name || 'product');
+    return;
+  }
+  if (e.target.closest('#btn-prod-qr-share')) {
+    const form = $('#sel-prod-url-form');
+    const list = form?.dataset.mode === 'admin' ? adminProducts : sellerProducts;
+    const p = list.find(x => x.id === form?.dataset.id);
+    const url = $('#sel-url-preview')?.textContent || (p ? productPageUrl(p) : '');
+    await shareQrFromCanvas($('#sel-url-qr-canvas'), `${p?.name || 'Product'} on NEENA Shop`, url);
     return;
   }
   const tglSet = e.target.closest('[data-toggle-order-settled]');
@@ -2685,8 +2874,16 @@ $('#admin-dlg').addEventListener('input', e => {
   if (e.target.id === 'sel-url-slug-inp') {
     const clean = e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     e.target.value = clean;
-    const form = $('#sel-prod-url-form'), p = sellerProducts.find(x => x.id === form?.dataset.id), pv = $('#sel-url-preview');
-    if (pv && p) pv.textContent = productPageUrl({ id: p.id, slug: slugProduct(clean) });
+    const form = $('#sel-prod-url-form');
+    const list = form?.dataset.mode === 'admin' ? adminProducts : sellerProducts;
+    const p = list.find(x => x.id === form?.dataset.id), pv = $('#sel-url-preview');
+    if (pv && p) {
+      const nextUrl = productPageUrl({ id: p.id, slug: slugProduct(clean) });
+      pv.textContent = nextUrl;
+      const cp = $('#btn-prod-copy-url'); if (cp) cp.dataset.copyUrl = nextUrl;
+      renderQrToCanvas($('#sel-url-qr-canvas'), nextUrl, 280);
+      syncShareSocialLinks($('#prod-url-socials'), `${p.name} on NEENA Shop`, nextUrl);
+    }
     return;
   }
   if (e.target.name === 'specLabel') {
@@ -2876,11 +3073,14 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'sel-prod-url-form') {
     e.preventDefault();
-    const id = e.target.dataset.id, p = sellerProducts.find(x => x.id === id);
+    const isAdminMode = e.target.dataset.mode === 'admin';
+    const id = e.target.dataset.id;
+    const pool = isAdminMode ? adminProducts : sellerProducts;
+    const p = pool.find(x => x.id === id);
     if (!p) return;
     const nextSlug = slugProduct(new FormData(e.target).get('slug') || '');
     const errEl = $('#sel-url-err');
-    const conflict = nextSlug && [...sellerProducts, ...products].some(x => x.id !== p.id && ((x.slug || '').trim().toLowerCase() === nextSlug || x.id.toLowerCase() === nextSlug));
+    const conflict = nextSlug && [...adminProducts, ...sellerProducts, ...products].some(x => x.id !== p.id && ((x.slug || '').trim().toLowerCase() === nextSlug || x.id.toLowerCase() === nextSlug));
     if (conflict) {
       if (errEl) { errEl.textContent = 'Another product already uses this URL slug. Pick a different one.'; errEl.hidden = false; }
       return;
@@ -2888,11 +3088,17 @@ document.addEventListener('submit', async e => {
     if (errEl) errEl.hidden = true;
     await F.updateDoc(F.doc(db, 'products', p.id), { slug: nextSlug });
     p.slug = nextSlug;
+    products.forEach(x => { if (x.id === p.id) x.slug = nextSlug; });
     const shareUrl = productPageUrl(p);
     await copyText(shareUrl);
     hideBack('admin-dlg-backdrop');
-    sellerFlash = 'Individual product URL saved and copied.';
-    renderSeller();
+    if (isAdminMode) {
+      adminFlash = 'Product URL saved and copied.';
+      renderAdmin();
+    } else {
+      sellerFlash = 'Individual product URL saved and copied.';
+      renderSeller();
+    }
     renderStorefront();
   }
   if (e.target.id === 'adm-reject-form') {
@@ -3302,7 +3508,7 @@ function renderSeller(loginErr = '') {
     <div class="admin-bar" style="justify-content:space-between"><div><h2 style="font-size:18px">Seller overview</h2><p style="font-size:12px;color:var(--muted)">Only your products and orders containing your items are shown (${100 - rate}% yours / ${rate}% admin share).</p></div><button type="button" class="btn btn-primary btn-sm" data-sel-prod="">+ Add product</button></div>
     <div class="panel" style="max-width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#f0fdfa;border-color:#99f6e4;padding:12px 16px">
       <div style="min-width:0"><strong style="font-size:12px;color:#134e4a;display:block">Your seller page URL</strong><span style="font-family:monospace;font-size:12px;color:#115e59;word-break:break-all">${esc(sellerPageUrl(s))}</span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-primary btn-sm" data-copy-url="${esc(sellerPageUrl(s))}" data-copy-lbl="Your seller page URL copied">Copy page URL</button><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(sellerPageUrl(s))}">Open page ↗</a></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-teal btn-sm" data-qr-title="${esc(s.username + `'s Store on NEENA Shop`)}" data-qr-url="${esc(sellerPageUrl(s))}">QR Code &amp; Share</button><button type="button" class="btn btn-primary btn-sm" data-copy-url="${esc(sellerPageUrl(s))}" data-copy-lbl="Your seller page URL copied">Copy page URL</button><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(sellerPageUrl(s))}">Open page ↗</a></div>
     </div>
     <div class="stat-grid-4">
       <div class="stat-card"><small>Total sales (your items)</small><strong class="tabular">${money(totalGross)}</strong></div>
@@ -3328,7 +3534,7 @@ function renderSeller(loginErr = '') {
     <p style="font-size:12px;color:var(--muted);margin:-6px 0 12px">New products require admin approval before they appear in the shop.</p>
     <div class="panel" style="max-width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px">
       <div style="min-width:0"><strong style="font-size:12px;color:var(--ink);display:block">Your seller page URL</strong><span style="font-family:monospace;font-size:12px;color:var(--muted);word-break:break-all">${esc(sellerPageUrl(s))}</span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(sellerPageUrl(s))}" data-copy-lbl="Your seller page URL copied">Copy page URL</button><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(sellerPageUrl(s))}">Open page ↗</a></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-teal btn-sm" data-qr-title="${esc(s.username + `'s Store on NEENA Shop`)}" data-qr-url="${esc(sellerPageUrl(s))}">QR Code &amp; Share</button><button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(sellerPageUrl(s))}" data-copy-lbl="Your seller page URL copied">Copy page URL</button><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(sellerPageUrl(s))}">Open page ↗</a></div>
     </div>
     ${fProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Delivery</th><th class="num">Admin (${rate}%)</th><th class="num">You get</th><th class="num">Stock</th><th>Shop status</th><th class="num">Actions</th></tr></thead><tbody>
       ${fProds.map(p => {
@@ -3340,7 +3546,7 @@ function renderSeller(loginErr = '') {
           : ap === 'rejected'
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:170px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Hidden by you' : 'Approved · Shown'}</span>`;
-        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
+        return `<tr><td><div style="display:flex;align-items:center;gap:10px;min-width:175px">${prodThumbHtml(p, 48, true)}<div><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</div></div></td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL / QR</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
   } else if (sellerTab === 'Messages') {
@@ -3449,7 +3655,7 @@ $('#seller-view').addEventListener('click', async e => {
   if (e.target.closest('[data-sel-signout]')) { stopSellerListeners(); sellerMenuOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-sel-order]'); if (oBtn) { const o = sellerOrders.find(x => x.id === oBtn.dataset.selOrder); if (o) openSellerOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-sel-prod]'); if (pBtn && activeSeller) { openProductDlg(pBtn.dataset.selProd ? sellerProducts.find(x => x.id === pBtn.dataset.selProd) : null, activeSeller); return; }
-  const uBtn = e.target.closest('[data-sel-url]'); if (uBtn) { const p = sellerProducts.find(x => x.id === uBtn.dataset.selUrl); if (p) openSellerProdUrlDlg(p); return; }
+  const uBtn = e.target.closest('[data-sel-url]'); if (uBtn) { const p = sellerProducts.find(x => x.id === uBtn.dataset.selUrl); if (p) openSellerProdUrlDlg(p, 'seller'); return; }
   const qBtn = e.target.closest('[data-sel-qstock]'); if (qBtn) { const p = sellerProducts.find(x => x.id === qBtn.dataset.selQstock); if (p) openQuickStockDlg(p, 'seller'); return; }
   const dBtn = e.target.closest('[data-sel-del]');
   if (dBtn) {
