@@ -397,9 +397,9 @@
 
   <header class="site-header">
     <div class="container header-inner">
-      <a href="#top" class="wordmark"><svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-h" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-h)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-h)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></a>
+      <a href="#top" class="wordmark" data-store-home><svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="nt-h" x1="18" y1="26" x2="46" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#0f172a"/><rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#fff" stroke-opacity=".09" stroke-width="1.5"/><path d="M25 19a7 7 0 0 1 14 0" stroke="url(#nt-h)" stroke-width="3.8" stroke-linecap="round"/><path d="M20 48V28M44 48V28" stroke="#fff" stroke-width="6.4" stroke-linecap="round"/><path d="M20 28L44 48" stroke="url(#nt-h)" stroke-width="6.4" stroke-linecap="round"/></svg><span>NEENA</span></a>
       <nav class="desktop-nav" aria-label="Main navigation">
-        <a href="#shop">Shop</a>
+        <a href="#shop" data-store-home>Shop</a>
         <a href="#categories">Categories</a>
         <button type="button" id="btn-open-track">Track order</button>
       </nav>
@@ -411,14 +411,16 @@
       </div>
     </div>
     <nav class="mobile-nav" id="mobile-nav" hidden aria-label="Mobile navigation">
-      <a href="#shop">Shop</a>
+      <a href="#shop" data-store-home>Shop</a>
       <a href="#categories">Categories</a>
       <button type="button" id="btn-open-track-mobile">Track order</button>
     </nav>
   </header>
 
   <main id="top">
-    <section class="hero">
+    <section class="container" id="single-product-view" hidden style="padding-top:32px;padding-bottom:64px"></section>
+    <section id="seller-store-banner" hidden style="border-bottom:1px solid var(--border);background:var(--surface);padding:36px 0"></section>
+    <section class="hero" id="default-hero">
       <div class="container hero-grid">
         <div>
           <p class="hero-kicker">Accra, Ghana · Delivery nationwide</p>
@@ -433,7 +435,7 @@
       </div>
     </section>
 
-    <section class="assurances" aria-label="Service assurances">
+    <section class="assurances" id="default-assurances" aria-label="Service assurances">
       <div class="container assurances-grid">
         <div class="assurance-item"><h2>Quality checked</h2><p>Inspected before it leaves for delivery.</p></div>
         <div class="assurance-item"><h2>Across Ghana</h2><p>Reliable delivery to towns and cities nationwide.</p></div>
@@ -669,11 +671,13 @@ const toast = msg => {
 const showBack = id => { const el = document.getElementById(id); if (el) el.hidden = false; };
 const hideBack = id => { const el = document.getElementById(id); if (el) el.hidden = true; };
 
+let catalogLoaded = false;
 let products = [...SAMPLES];
 let settings = { deliveryFee: 30 };
 let cart = {};
 try { cart = JSON.parse(localStorage.getItem('akatiCart')) || {}; } catch {}
 let activeCat = '', searchQ = '', sortMode = 'default';
+let urlSellerKey = '', urlProductKey = '', pageQty = 1;
 let isAdmin = false, adminUser = null, adminTab = 'Overview', adminMenuOpen = false, authReady = false, verifiedUid = null;
 let adminOrders = [], adminProducts = [], adminSellers = [], adminMessages = [], adminStockLogs = [], adminSettlements = [], adminSettings = {}, adminErrors = [], adminFlash = '';
 let activeThreadSellerId = '', adminReplySubject = '', adminReplyBody = '';
@@ -687,6 +691,69 @@ let sLoginUser = '', sLoginPass = '', sLoginBusy = false, sOSearch = '', sOStatu
 const prodApprovalStatus = p => (p && (p.approvalStatus === 'pending' || p.approvalStatus === 'approved' || p.approvalStatus === 'rejected')) ? p.approvalStatus : 'approved';
 const isProdLive = p => p && p.visible !== false && prodApprovalStatus(p) === 'approved';
 const isDeductStatus = s => s === 'Out for delivery' || s === 'Delivered';
+
+const slugProduct = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const storeBaseUrl = () => `${location.origin}${location.pathname}`;
+const sellerPageUrl = s => `${storeBaseUrl()}?seller=${encodeURIComponent((s.usernameKey && s.usernameKey.trim()) || slugUser(s.username || '') || s.id)}`;
+const productPageUrl = p => `${storeBaseUrl()}?product=${encodeURIComponent((p.slug && p.slug.trim()) || p.id)}`;
+function parseStoreUrlParams() {
+  const sp = new URLSearchParams(location.search);
+  let sk = (sp.get('seller') || '').trim();
+  let pk = (sp.get('product') || '').trim();
+  const h = location.hash || '';
+  if (!sk && /^#seller-shop\//i.test(h)) sk = decodeURIComponent(h.replace(/^#seller-shop\//i, '')).trim();
+  if (!pk && /^#product\//i.test(h)) pk = decodeURIComponent(h.replace(/^#product\//i, '')).trim();
+  return { sellerKey: sk, productKey: pk };
+}
+function syncStoreUrlState() {
+  const p = parseStoreUrlParams();
+  urlSellerKey = p.sellerKey;
+  urlProductKey = p.productKey;
+  pageQty = 1;
+}
+function navigateStoreUrl(next = {}) {
+  const u = new URL(location.href);
+  u.hash = '';
+  if (next.sellerKey) u.searchParams.set('seller', next.sellerKey);
+  else u.searchParams.delete('seller');
+  if (next.productKey) u.searchParams.set('product', next.productKey);
+  else u.searchParams.delete('product');
+  history.pushState({}, '', `${u.pathname}${u.search}`);
+  urlSellerKey = next.sellerKey || '';
+  urlProductKey = next.productKey || '';
+  activeCat = ''; searchQ = ''; pageQty = 1;
+  if ($('#search-input')) $('#search-input').value = '';
+  renderStorefront();
+  syncRoute();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+const belongsToSellerKey = (p, sk) => {
+  const clean = String(sk || '').trim();
+  if (!clean || !p) return false;
+  if (p.sellerId && p.sellerId === clean) return true;
+  const pk = slugUser(p.sellerUsername || ''), tk = slugUser(clean);
+  return Boolean(pk && tk && pk === tk);
+};
+const findProdByUrlKey = (key, list) => {
+  const t = String(key || '').trim(); if (!t) return null;
+  const byId = list.find(x => x.id === t); if (byId) return byId;
+  const low = t.toLowerCase();
+  return list.find(x => (x.slug || '').trim().toLowerCase() === low) || null;
+};
+async function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch { return false; }
+}
+syncStoreUrlState();
 function stockNoteText(alreadyDeducted, targetStatus) {
   if (alreadyDeducted) {
     return isDeductStatus(targetStatus)
@@ -793,7 +860,130 @@ function applySettingsToStore(refreshCatalog = false) {
 }
 
 function renderStorefront() {
-  const visible = products.filter(p => isProdLive(p));
+  const allLive = products.filter(p => isProdLive(p));
+  const isProductPage = Boolean(urlProductKey);
+  const isSellerPage = Boolean(urlSellerKey && !urlProductKey);
+
+  const singleView = $('#single-product-view');
+  const sellerBanner = $('#seller-store-banner');
+  const defHero = $('#default-hero');
+  const defAssur = $('#default-assurances');
+  const catsSec = $('#categories');
+  const shopSec = $('#shop');
+
+  if (isProductPage) {
+    singleView.hidden = false;
+    sellerBanner.hidden = true;
+    defHero.hidden = true;
+    defAssur.hidden = true;
+    catsSec.hidden = true;
+    shopSec.hidden = true;
+
+    const p = findProdByUrlKey(urlProductKey, allLive);
+    if (!catalogLoaded && !p) {
+      singleView.innerHTML = `<div class="panel" style="max-width:100%;padding:32px;text-align:center"><p style="color:var(--muted)">Loading product…</p></div>`;
+    } else if (!p) {
+      singleView.innerHTML = `<div class="empty-state" style="margin-top:0">
+        <h3>Product unavailable</h3>
+        <p>This product link may be incorrect, hidden by the seller, or awaiting admin approval.</p>
+        <div style="margin-top:18px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary" data-store-home>← Browse all products</button>
+          ${urlSellerKey ? `<button type="button" class="btn btn-outline" data-visit-seller="${esc(urlSellerKey)}">Visit seller store</button>` : ''}
+        </div>
+      </div>`;
+    } else {
+      const inStock = Number(p.stock || 0) > 0;
+      const left = Math.max(0, Number(p.stock || 0) - (cart[p.id] || 0));
+      const maxAdd = Math.max(1, left);
+      if (pageQty > maxAdd) pageQty = maxAdd;
+      const effFee = effectiveProductFee(p, feeNum());
+      const sSlug = p.sellerId ? (slugUser(p.sellerUsername || '') || p.sellerId) : '';
+      const related = (p.sellerId ? allLive.filter(x => x.id !== p.id && x.sellerId === p.sellerId) : allLive.filter(x => x.id !== p.id && x.category === p.category)).slice(0, 4);
+      if (location.hash.toLowerCase() !== '#admin' && location.hash.toLowerCase() !== '#seller') {
+        document.title = `${p.name} — NEENA Shop`;
+      }
+      singleView.innerHTML = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:18px">
+          <button type="button" class="link-underline" data-store-home>← All products</button>
+          ${p.sellerId && sSlug ? `<span>/</span><button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}">${esc(p.sellerUsername || 'Seller')}'s Store</button>` : ''}
+          <span>/</span><span style="color:var(--ink);font-weight:600">${esc(p.name)}</span>
+        </div>
+        <div class="panel" style="max-width:100%;padding:0;overflow:hidden">
+          <div class="pdp-grid">
+            <div class="pdp-media" style="border-right:1px solid var(--border)">${validImg(p.image) ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : `<div class="card-fallback"><b style="font-size:48px">${esc((p.name || 'N')[0])}</b><span>${esc(p.category || 'NEENA')}</span></div>`}</div>
+            <div class="pdp-info" style="padding:28px">
+              <div class="card-meta"><span>${esc(p.category || 'General')}</span><span>·</span><span style="color:${inStock ? 'var(--ok)' : 'var(--danger)'};font-weight:500">${inStock ? p.stock + ' in stock' : 'Sold out'}</span></div>
+              <h1 style="font-size:28px;line-height:1.18">${esc(p.name)}</h1>
+              ${p.sellerId && sSlug ? `<div style="font-size:12px;color:var(--muted)">Sold by <strong>${esc(p.sellerUsername || 'Seller')}</strong> · <button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}">View all from ${esc(p.sellerUsername || 'this seller')}</button></div>` : ''}
+              <div class="pdp-price tabular" style="font-size:24px">${money(p.price)}</div>
+              ${p.description ? `<p class="pdp-desc">${esc(p.description)}</p>` : ''}
+              ${(p.specs || []).filter(s => s && s.label && s.value).length ? `<div class="pdp-specs"><h3>Specifications</h3><dl>${p.specs.filter(s => s && s.label && s.value).map(s => `<div class="sr"><dt>${esc(s.label)}</dt><dd class="tabular">${esc(s.value)}</dd></div>`).join('')}</dl></div>` : ''}
+              ${inStock && left > 0 ? `<div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+                <div class="qty-box" style="height:40px"><button type="button" data-pqty-step="-1" ${pageQty <= 1 ? 'disabled' : ''}>−</button><span class="tabular">${pageQty}</span><button type="button" data-pqty-step="1" ${pageQty >= maxAdd ? 'disabled' : ''}>+</button></div>
+                <button type="button" class="btn btn-primary" style="flex:1" data-add-qty="${esc(p.id)}">Add to bag</button>
+              </div>` : `<button type="button" class="btn btn-primary btn-block" disabled>${inStock ? 'Max available in bag' : 'Sold out'}</button>`}
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(productPageUrl(p))}" data-copy-lbl="Product link copied">Copy product link</button>
+                ${cart[p.id] ? `<button type="button" class="btn btn-teal btn-sm" data-open-bag-now>View bag (${cart[p.id]} in bag)</button>` : ''}
+              </div>
+              <p style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)">Quality checked before dispatch · Delivery: <strong style="color:var(--ink)">${effFee === 0 ? 'Free' : money(effFee)}</strong> · Pay on delivery</p>
+            </div>
+          </div>
+        </div>
+        ${related.length ? `<div style="margin-top:40px;padding-top:24px;border-top:1px solid var(--border)">
+          <div class="sec-head-row"><h2>${p.sellerId ? `More from ${esc(p.sellerUsername || 'this seller')}` : 'More products'}</h2>${p.sellerId && sSlug ? `<button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}">View seller store →</button>` : ''}</div>
+          <div class="product-grid">${related.map(rel => `<article class="card">
+            <button type="button" class="card-media" data-open-page-p="${esc((rel.slug && rel.slug.trim()) || rel.id)}">${validImg(rel.image) ? `<img src="${esc(rel.image)}" alt="${esc(rel.name)}" referrerpolicy="no-referrer">` : `<div class="card-fallback"><b>${esc((rel.name || 'N')[0])}</b><span>${esc(rel.category || 'NEENA')}</span></div>`}</button>
+            <div class="card-body"><div class="card-meta"><span>${esc(rel.category || 'General')}</span></div><button type="button" class="card-title" data-open-page-p="${esc((rel.slug && rel.slug.trim()) || rel.id)}">${esc(rel.name)}</button><div class="card-foot"><span class="card-price tabular">${money(rel.price)}</span><button type="button" class="btn btn-primary btn-sm" data-add="${esc(rel.id)}" ${Number(rel.stock || 0) <= 0 ? 'disabled' : ''}>${Number(rel.stock || 0) <= 0 ? 'Sold out' : 'Add'}</button></div></div>
+          </article>`).join('')}</div>
+        </div>` : ''}`;
+    }
+
+    const lines = cartLines();
+    const count = lines.reduce((s, l) => s + l.qty, 0);
+    const sub = lines.reduce((s, l) => s + l.qty * Number(l.p.price), 0);
+    $('#nav-bag-count').textContent = count;
+    const fc = $('#float-cart'); fc.hidden = count === 0; fc.textContent = `Bag · ${count} (${money(sub)})`;
+    saveCart(); applySettingsToStore();
+    return;
+  }
+
+  singleView.hidden = true;
+  catsSec.hidden = false;
+  shopSec.hidden = false;
+
+  const sellerProds = isSellerPage ? allLive.filter(p => belongsToSellerKey(p, urlSellerKey)) : allLive;
+  const visible = isSellerPage ? sellerProds : allLive;
+  const sellerDisplayName = isSellerPage ? (sellerProds.find(p => p.sellerUsername)?.sellerUsername || urlSellerKey) : '';
+
+  if (isSellerPage) {
+    defHero.hidden = true;
+    defAssur.hidden = true;
+    sellerBanner.hidden = false;
+    const sFee = sellerProds.find(p => p.sellerDeliveryFee !== undefined && p.sellerDeliveryFee !== null)?.sellerDeliveryFee;
+    const sStoreUrl = sellerPageUrl({ id: urlSellerKey, username: sellerDisplayName });
+    if (location.hash.toLowerCase() !== '#admin' && location.hash.toLowerCase() !== '#seller') {
+      document.title = `${sellerDisplayName} — NEENA Shop`;
+    }
+    sellerBanner.innerHTML = `<div class="container">
+      <button type="button" class="link-underline" data-store-home style="font-size:12px;color:var(--muted)">← All NEENA Shop products</button>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px;margin-top:12px">
+        <div>
+          <p class="hero-kicker" style="margin-bottom:4px">Seller storefront</p>
+          <h1 style="font-size:32px;line-height:1.12">${esc(sellerDisplayName)}'s Store</h1>
+          <p class="tabular" style="font-size:14px;color:var(--muted);margin-top:6px">${sellerProds.length} ${sellerProds.length === 1 ? 'product' : 'products'} available${sFee !== undefined && sFee !== null ? ` · Delivery: ${Number(sFee) === 0 ? 'Free' : money(sFee)}` : ''} · Pay cash on delivery</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(sStoreUrl)}" data-copy-lbl="Seller store link copied">Copy store link</button>
+      </div>
+    </div>`;
+  } else {
+    sellerBanner.hidden = true;
+    defHero.hidden = false;
+    defAssur.hidden = false;
+    if (location.hash.toLowerCase() !== '#admin' && location.hash.toLowerCase() !== '#seller') {
+      document.title = 'NEENA Shop';
+    }
+  }
+
   const counts = {};
   visible.forEach(p => { const s = slug(p.category); if (s) counts[s] = (counts[s] || 0) + 1; });
 
@@ -814,7 +1004,7 @@ function renderStorefront() {
   $('#btn-clear-cat').hidden = !activeCat;
 
   const activeName = opts.find(c => c.slug === activeCat)?.name;
-  $('#shop-heading').textContent = activeName || 'All products';
+  $('#shop-heading').textContent = activeName || (isSellerPage ? `${sellerDisplayName}'s products` : 'All products');
 
   const q = searchQ.trim().toLowerCase();
   let list = visible.filter(p =>
@@ -850,6 +1040,7 @@ function renderStorefront() {
   if (q && activeCat) $('#empty-title').textContent = `No items match that search in ${activeName}.`;
   else if (activeCat) $('#empty-title').textContent = `No ${(activeName || '').toLowerCase()} items listed yet.`;
   else if (q) $('#empty-title').textContent = 'No items match that search.';
+  else if (isSellerPage) $('#empty-title').textContent = `No live products in ${sellerDisplayName}'s store yet.`;
   else $('#empty-title').textContent = 'No products available yet.';
 
   const lines = cartLines();
@@ -868,17 +1059,24 @@ function openProductModal(id) {
   const inStock = Number(p.stock || 0) > 0;
   const left = Math.max(0, Number(p.stock || 0) - (cart[p.id] || 0));
   const effFee = effectiveProductFee(p, feeNum());
+  const sSlug = p.sellerId ? (slugUser(p.sellerUsername || '') || p.sellerId) : '';
+  const pKey = (p.slug && p.slug.trim()) || p.id;
   $('#pdp-modal').innerHTML = `<button type="button" class="icon-close" data-close="pdp-backdrop" aria-label="Close" style="position:absolute;right:12px;top:12px;z-index:2;background:#fff;border:1px solid var(--border)">×</button>
     <div class="pdp-grid">
       <div class="pdp-media">${validImg(p.image) ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : `<div class="card-fallback"><b style="font-size:48px">${esc((p.name || 'N')[0])}</b><span>${esc(p.category || 'NEENA')}</span></div>`}</div>
       <div class="pdp-info">
         <div class="card-meta"><span>${esc(p.category || 'General')}</span><span>·</span><span style="color:${inStock ? 'var(--ok)' : 'var(--danger)'};font-weight:500">${inStock ? p.stock + ' in stock' : 'Sold out'}</span></div>
         <h2 style="font-size:24px;line-height:1.2">${esc(p.name)}</h2>
+        ${p.sellerId && sSlug ? `<div style="font-size:12px;color:var(--muted)">Sold by ${esc(p.sellerUsername || 'Seller')} · <button type="button" class="link-underline" style="color:var(--accent)" data-visit-seller="${esc(sSlug)}" data-close-after="pdp-backdrop">Visit seller store</button></div>` : ''}
         <div class="pdp-price tabular">${money(p.price)}</div>
         ${p.description ? `<p class="pdp-desc">${esc(p.description)}</p>` : ''}
         ${(p.specs || []).filter(s => s && s.label && s.value).length ? `<div class="pdp-specs"><h3>Specifications</h3><dl>${p.specs.filter(s => s && s.label && s.value).map(s => `<div class="sr"><dt>${esc(s.label)}</dt><dd class="tabular">${esc(s.value)}</dd></div>`).join('')}</dl></div>` : ''}
-        <div style="margin-top:8px">
+        <div style="margin-top:8px;display:grid;gap:8px">
           <button type="button" class="btn btn-primary btn-block" data-add="${esc(p.id)}" data-close-after="pdp-backdrop" ${(!inStock || left === 0) ? 'disabled' : ''}>${!inStock ? 'Sold out' : left === 0 ? 'Max available in bag' : 'Add to bag'}</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(productPageUrl(p))}" data-copy-lbl="Product link copied">Copy product link</button>
+            <button type="button" class="btn btn-outline btn-sm" data-open-page-p="${esc(pKey)}" data-close-after="pdp-backdrop">Open product page</button>
+          </div>
         </div>
         <p style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)">Quality checked before dispatch · Delivery: <strong style="color:var(--ink)">${effFee === 0 ? 'Free' : money(effFee)}</strong> · Pay on delivery</p>
       </div>
@@ -986,10 +1184,63 @@ async function lookupOrder(id) {
   }
 }
 
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const closeBtn = e.target.closest('[data-close]');
   if (closeBtn) { hideBack(closeBtn.dataset.close); return; }
   if (e.target.classList.contains('backdrop')) { e.target.hidden = true; return; }
+
+  const homeBtn = e.target.closest('[data-store-home]');
+  if (homeBtn && (urlSellerKey || urlProductKey)) {
+    e.preventDefault();
+    $('#mobile-nav').hidden = true;
+    navigateStoreUrl({});
+    return;
+  }
+
+  const visitSeller = e.target.closest('[data-visit-seller]');
+  if (visitSeller) {
+    if (visitSeller.dataset.closeAfter) hideBack(visitSeller.dataset.closeAfter);
+    navigateStoreUrl({ sellerKey: visitSeller.dataset.visitSeller });
+    return;
+  }
+
+  const openPageP = e.target.closest('[data-open-page-p]');
+  if (openPageP) {
+    if (openPageP.dataset.closeAfter) hideBack(openPageP.dataset.closeAfter);
+    navigateStoreUrl({ productKey: openPageP.dataset.openPageP });
+    return;
+  }
+
+  const copyUrlBtn = e.target.closest('[data-copy-url]');
+  if (copyUrlBtn) {
+    const ok = await copyText(copyUrlBtn.dataset.copyUrl);
+    toast(ok ? (copyUrlBtn.dataset.copyLbl || 'Link copied') : 'Copy failed.');
+    return;
+  }
+
+  const pStep = e.target.closest('[data-pqty-step]');
+  if (pStep) {
+    pageQty = Math.max(1, pageQty + Number(pStep.dataset.pqtyStep || 0));
+    renderStorefront();
+    return;
+  }
+
+  const addQtyBtn = e.target.closest('[data-add-qty]');
+  if (addQtyBtn) {
+    const p = products.find(x => x.id === addQtyBtn.dataset.addQty);
+    if (p) {
+      const next = Math.min((cart[p.id] || 0) + pageQty, Number(p.stock || 0));
+      if (next > 0) cart[p.id] = next;
+      pageQty = 1;
+      renderStorefront();
+      toast(`${p.name} added to your bag`);
+    }
+    return;
+  }
+
+  if (e.target.closest('[data-open-bag-now]')) {
+    renderBag(); showBack('bag-backdrop'); return;
+  }
 
   const catBtn = e.target.closest('[data-cat]');
   if (catBtn) {
@@ -1425,7 +1676,7 @@ function renderAdmin(loginErr = '') {
         const st = sStats.bySeller[s.id] || { productsCount: 0, grossSales: 0, unpaidShare: 0, settledShare: 0, unpaidOrderIds: [] };
         const delText = s.deliveryFee === undefined || s.deliveryFee === null ? '<span style="color:var(--muted)">Default</span>' : Number(s.deliveryFee) === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(s.deliveryFee);
         return `<tr>
-          <td><strong>${esc(s.username)}</strong>${s.phone ? `<div style="font-size:12px;color:var(--muted);margin-top:2px" class="tabular"><a href="tel:${esc(s.phone)}" style="color:var(--accent)">${esc(s.phone)}</a> · <a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a></div>` : ''}</td>
+          <td><strong>${esc(s.username)}</strong><div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="border:0;background:none;padding:0;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer" data-adm-seller-url="${esc(s.id)}">Copy page URL</button>${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--ink-2)">${esc(s.phone)}</a><a href="https://wa.me/${phoneWA(s.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></td>
           <td><span style="font-size:12px;font-weight:600;color:${s.active ? 'var(--ok)' : 'var(--muted)'}"><span class="status-dot" style="background:${s.active ? '#10b981' : '#94a3b8'}"></span>${s.active ? 'Active' : 'Suspended'}</span></td>
           <td class="num tabular">${esc(s.commissionRate ?? DEFAULT_COMMISSION)}%</td>
           <td class="num tabular" style="font-size:12px;white-space:nowrap">${delText}</td>
@@ -1710,6 +1961,7 @@ function openProductDlg(p = null, sellerCtx = null) {
         </div>
       </div>
       <div class="field"><label>Delivery fee override (GH₵, optional)</label><input class="input tabular" name="deliveryFee" type="number" min="0" step="any" value="${item.deliveryFee !== undefined && item.deliveryFee !== null ? esc(item.deliveryFee) : ''}" placeholder="Leave blank to use ${esc(fallbackFeeLabel)}"><small style="color:var(--muted);font-size:11px;display:block;margin-top:3px">Enter 0 for free delivery on this item.</small></div>
+      <div class="field"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><label style="margin:0">Individual product URL slug (optional)</label><button type="button" id="adm-slug-gen" style="border:0;background:none;color:var(--accent);font-size:11px;font-weight:600;cursor:pointer;padding:0">Generate from name</button></div><input class="input" name="slug" id="adm-prod-slug" maxlength="60" value="${esc(item.slug || '')}" placeholder="${esc(p?.id || 'e.g. wireless-earbuds-pro')}" style="font-family:monospace;font-size:12px"><small id="adm-slug-pv" style="color:var(--muted);font-size:11px;display:block;margin-top:3px;font-family:monospace">?product=${esc(slugProduct(item.slug || '') || p?.id || 'auto-id')}</small></div>
       ${showSplit ? `<div class="split-box" id="adm-split-box" data-rate="${esc(rate)}" hidden></div>` : ''}
       <div class="field"><label>Description</label><textarea class="textarea" name="description">${esc(item.description || '')}</textarea></div>
       <div class="spec-box">
@@ -1742,6 +1994,33 @@ function openProductDlg(p = null, sellerCtx = null) {
     </form>`;
   updateSpecHeader(item.category || '');
   updateSplitPreview();
+  showBack('admin-dlg-backdrop');
+}
+
+function openSellerProdUrlDlg(p) {
+  const initialSlug = p.slug || slugProduct(p.name) || '';
+  const preview = productPageUrl({ id: p.id, slug: initialSlug });
+  const ap = prodApprovalStatus(p), isLive = ap === 'approved' && p.visible !== false;
+  $('#admin-dlg').innerHTML = `<div class="modal-head"><div><h2>Create individual product URL</h2><small style="color:var(--muted)">${esc(p.name)}</small></div><button type="button" class="icon-close" data-close="admin-dlg-backdrop">×</button></div>
+    <form class="modal-body" id="sel-prod-url-form" data-id="${esc(p.id)}">
+      ${!isLive ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;font-size:12px">${ap === 'pending' ? 'Pending admin approval. Shoppers can open this URL once approved.' : ap === 'rejected' ? 'Rejected. Update and resubmit this product so shoppers can view the URL.' : 'Product is currently hidden.'}</div>` : ''}
+      <div class="alert alert-err" id="sel-url-err" hidden></div>
+      <div class="field"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><label style="margin:0">Custom URL slug (optional)</label><div style="display:flex;gap:8px;font-size:11px"><button type="button" id="sel-url-use-name" style="border:0;background:none;color:var(--accent);font-weight:600;cursor:pointer;padding:0">Use name</button><button type="button" id="sel-url-use-id" style="border:0;background:none;color:var(--muted);cursor:pointer;padding:0">Use ID</button></div></div>
+        <input class="input" name="slug" id="sel-url-slug-inp" maxlength="60" value="${esc(initialSlug)}" placeholder="${esc(p.id)}" style="font-family:monospace;font-size:12px">
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin-bottom:14px">
+        <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;margin-bottom:4px">Shareable product URL</div>
+        <div id="sel-url-preview" style="font-family:monospace;font-size:12px;word-break:break-all;margin-bottom:8px">${esc(preview)}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(productPageUrl(p))}" data-copy-lbl="Current product URL copied">Copy current</button>
+          ${isLive ? `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(productPageUrl(p))}">Open product ↗</a>` : ''}
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)">
+        <button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Close</button>
+        <button type="submit" class="btn btn-primary btn-sm">Save & copy URL</button>
+      </div>
+    </form>`;
   showBack('admin-dlg-backdrop');
 }
 
@@ -1906,6 +2185,12 @@ $('#admin-view').addEventListener('click', async e => {
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-close="admin-dlg-backdrop">Cancel</button><button type="button" class="btn btn-danger btn-sm" data-adm-seller-del-ok="${esc(s.id)}">Delete seller</button></div></div>`;
     showBack('admin-dlg-backdrop'); return;
   }
+  const sUrlBtn = e.target.closest('[data-adm-seller-url]');
+  if (sUrlBtn) {
+    const s = adminSellers.find(x => x.id === sUrlBtn.dataset.admSellerUrl);
+    if (s) copyText(sellerPageUrl(s)).then(ok => toast(ok ? `${s.username}'s page URL copied.` : 'Copy failed.'));
+    return;
+  }
   const stlBtn = e.target.closest('[data-adm-settle]');
   if (stlBtn) {
     const s = adminSellers.find(x => x.id === stlBtn.dataset.admSettle); if (!s) return;
@@ -1999,6 +2284,33 @@ $('#admin-dlg').addEventListener('click', async e => {
     updateSpecHeader($('#adm-prod-cat')?.value || '');
     return;
   }
+  if (e.target.closest('#adm-slug-gen')) {
+    const form = $('#adm-prod-form');
+    if (form) {
+      const next = slugProduct(form.elements.name.value);
+      form.elements.slug.value = next;
+      const pv = $('#adm-slug-pv'); if (pv) pv.textContent = `?product=${next || form.dataset.id || 'auto-id'}`;
+    }
+    return;
+  }
+  if (e.target.closest('#sel-url-use-name')) {
+    const form = $('#sel-prod-url-form'), inp = $('#sel-url-slug-inp');
+    const p = sellerProducts.find(x => x.id === form?.dataset.id);
+    if (inp && p) {
+      inp.value = slugProduct(p.name);
+      const pv = $('#sel-url-preview'); if (pv) pv.textContent = productPageUrl({ id: p.id, slug: inp.value });
+    }
+    return;
+  }
+  if (e.target.closest('#sel-url-use-id')) {
+    const form = $('#sel-prod-url-form'), inp = $('#sel-url-slug-inp');
+    const p = sellerProducts.find(x => x.id === form?.dataset.id);
+    if (inp && p) {
+      inp.value = '';
+      const pv = $('#sel-url-preview'); if (pv) pv.textContent = productPageUrl({ id: p.id, slug: '' });
+    }
+    return;
+  }
   const tglSet = e.target.closest('[data-toggle-order-settled]');
   if (tglSet) {
     const [oid, sid] = tglSet.dataset.toggleOrderSettled.split('|');
@@ -2060,6 +2372,20 @@ $('#admin-dlg').addEventListener('change', async e => {
 
 $('#admin-dlg').addEventListener('input', e => {
   if (e.target.name === 'price' && e.target.closest('#adm-prod-form')) { updateSplitPreview(); return; }
+  if (e.target.id === 'adm-prod-slug') {
+    const clean = e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+    e.target.value = clean;
+    const form = $('#adm-prod-form'), pv = $('#adm-slug-pv');
+    if (pv) pv.textContent = `?product=${slugProduct(clean) || form?.dataset.id || 'auto-id'}`;
+    return;
+  }
+  if (e.target.id === 'sel-url-slug-inp') {
+    const clean = e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+    e.target.value = clean;
+    const form = $('#sel-prod-url-form'), p = sellerProducts.find(x => x.id === form?.dataset.id), pv = $('#sel-url-preview');
+    if (pv && p) pv.textContent = productPageUrl({ id: p.id, slug: slugProduct(clean) });
+    return;
+  }
   if (e.target.id === 'adm-prod-cat') {
     const cat = e.target.value;
     const box = $('#adm-spec-rows');
@@ -2196,7 +2522,7 @@ document.addEventListener('submit', async e => {
     const isSellerSave = owner === 'seller' && activeSeller;
     const actorName = isSellerSave ? activeSeller.username : (adminUser?.email || 'Admin');
     const actorRole = isSellerSave ? 'seller' : 'admin';
-    const data = { name: d.name.trim(), category: d.category.trim(), price: Number(d.price), stock: Math.max(0, Math.round(Number(d.stock))), deliveryFee: parsedDelFee, description: d.description.trim(), image: d.image.trim(), visible: 'visible' in d, specs };
+    const data = { name: d.name.trim(), category: d.category.trim(), price: Number(d.price), stock: Math.max(0, Math.round(Number(d.stock))), deliveryFee: parsedDelFee, slug: slugProduct(d.slug || ''), description: d.description.trim(), image: d.image.trim(), visible: 'visible' in d, specs };
     if (isSellerSave) {
       data.sellerId = activeSeller.id;
       data.sellerUsername = activeSeller.username;
@@ -2239,6 +2565,27 @@ document.addEventListener('submit', async e => {
     }
     if (!isSellerSave) products = [...adminProducts];
     hideBack('admin-dlg-backdrop'); renderStorefront();
+  }
+  if (e.target.id === 'sel-prod-url-form') {
+    e.preventDefault();
+    const id = e.target.dataset.id, p = sellerProducts.find(x => x.id === id);
+    if (!p) return;
+    const nextSlug = slugProduct(new FormData(e.target).get('slug') || '');
+    const errEl = $('#sel-url-err');
+    const conflict = nextSlug && [...sellerProducts, ...products].some(x => x.id !== p.id && ((x.slug || '').trim().toLowerCase() === nextSlug || x.id.toLowerCase() === nextSlug));
+    if (conflict) {
+      if (errEl) { errEl.textContent = 'Another product already uses this URL slug. Pick a different one.'; errEl.hidden = false; }
+      return;
+    }
+    if (errEl) errEl.hidden = true;
+    await F.updateDoc(F.doc(db, 'products', p.id), { slug: nextSlug });
+    p.slug = nextSlug;
+    const shareUrl = productPageUrl(p);
+    await copyText(shareUrl);
+    hideBack('admin-dlg-backdrop');
+    sellerFlash = 'Individual product URL saved and copied.';
+    renderSeller();
+    renderStorefront();
   }
   if (e.target.id === 'adm-reject-form') {
     e.preventDefault();
@@ -2543,6 +2890,10 @@ function renderSeller(loginErr = '') {
     ${sRejCnt ? `<div class="alert alert-err" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span><strong>${sRejCnt}</strong> product${sRejCnt === 1 ? ' was' : 's were'} rejected by admin. Review the reason and update to resubmit.</span><button type="button" class="btn btn-danger btn-sm" data-sel-tab="Products">View products</button></div>` : ''}
     ${sPendCnt ? `<div class="alert" style="background:#fffbeb;border-color:#fde68a;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span><strong>${sPendCnt}</strong> product${sPendCnt === 1 ? ' is' : 's are'} waiting for admin approval before appearing in the shop.</span><button type="button" class="btn btn-outline btn-sm" data-sel-tab="Products">View products</button></div>` : ''}
     <div class="admin-bar" style="justify-content:space-between"><div><h2 style="font-size:18px">Seller overview</h2><p style="font-size:12px;color:var(--muted)">Only your products and orders containing your items are shown (${100 - rate}% yours / ${rate}% admin share).</p></div><button type="button" class="btn btn-primary btn-sm" data-sel-prod="">+ Add product</button></div>
+    <div class="panel" style="max-width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#f0fdfa;border-color:#99f6e4;padding:12px 16px">
+      <div style="min-width:0"><strong style="font-size:12px;color:#134e4a;display:block">Your seller page URL</strong><span style="font-family:monospace;font-size:12px;color:#115e59;word-break:break-all">${esc(sellerPageUrl(s))}</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-primary btn-sm" data-copy-url="${esc(sellerPageUrl(s))}" data-copy-lbl="Your seller page URL copied">Copy page URL</button><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(sellerPageUrl(s))}">Open page ↗</a></div>
+    </div>
     <div class="stat-grid-4">
       <div class="stat-card"><small>Total sales (your items)</small><strong class="tabular">${money(totalGross)}</strong></div>
       <div class="stat-card" style="border-color:#99f6e4;background:#f0fdfa"><small style="color:#115e59">Your net (${100 - rate}%)</small><strong class="tabular" style="color:#115e59">${money(totalNet)}</strong></div>
@@ -2565,6 +2916,10 @@ function renderSeller(loginErr = '') {
   } else if (sellerTab === 'Products') {
     body = `<div class="admin-bar" style="justify-content:space-between"><input class="input" id="sp-search" type="search" placeholder="Search your products…" value="${esc(sPSearch)}"><button type="button" class="btn btn-primary btn-sm" data-sel-prod="">+ Add product</button></div>
     <p style="font-size:12px;color:var(--muted);margin:-6px 0 12px">New products require admin approval before they appear in the shop.</p>
+    <div class="panel" style="max-width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px">
+      <div style="min-width:0"><strong style="font-size:12px;color:var(--ink);display:block">Your seller page URL</strong><span style="font-family:monospace;font-size:12px;color:var(--muted);word-break:break-all">${esc(sellerPageUrl(s))}</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(sellerPageUrl(s))}" data-copy-lbl="Your seller page URL copied">Copy page URL</button><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(sellerPageUrl(s))}">Open page ↗</a></div>
+    </div>
     ${fProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Delivery</th><th class="num">Admin (${rate}%)</th><th class="num">You get</th><th class="num">Stock</th><th>Shop status</th><th class="num">Actions</th></tr></thead><tbody>
       ${fProds.map(p => {
         const sp = calcCommission(p.price, p.commissionRate ?? rate);
@@ -2575,7 +2930,7 @@ function renderSeller(loginErr = '') {
           : ap === 'rejected'
           ? `<div><span class="badge" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3">Rejected</span>${p.rejectionReason ? `<div style="font-size:11px;color:#be123c;margin-top:3px;max-width:170px">${esc(p.rejectionReason)}</div>` : ''}</div>`
           : `<span style="font-size:12px;font-weight:600;color:${p.visible === false ? 'var(--muted)' : 'var(--ok)'}">${p.visible === false ? 'Hidden by you' : 'Approved · Shown'}</span>`;
-        return `<tr><td><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
+        return `<tr><td><strong>${esc(p.name)}</strong>${p.lastStockBy ? `<div style="font-size:11px;color:var(--muted)">Stock by ${esc(p.lastStockBy)}</div>` : ''}</td><td>${esc(p.category || '—')}</td><td class="num tabular">${money(p.price)}</td><td class="num tabular" style="font-size:12px">${eff === 0 ? '<span style="color:var(--ok);font-weight:600">Free</span>' : money(eff)}</td><td class="num tabular" style="color:#b45309">${money(sp.adminShare)}</td><td class="num tabular" style="color:#0f766e;font-weight:700">${money(sp.sellerNet)}</td><td class="num tabular">${esc(p.stock)}</td><td>${stHtml}</td><td class="num" style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-sel-url="${esc(p.id)}" style="margin-right:4px">URL</button><button type="button" class="btn btn-teal btn-sm" data-sel-qstock="${esc(p.id)}" style="margin-right:4px">+ Stock</button><button type="button" class="btn btn-outline btn-sm" data-sel-prod="${esc(p.id)}" style="margin-right:4px">Edit</button><button type="button" class="btn btn-danger-outline btn-sm" data-sel-del="${esc(p.id)}">Delete</button></td></tr>`;
       }).join('')}
     </tbody></table></div>` : `<div class="empty-state" style="margin-top:0"><p>You have not added any products yet.</p></div>`}`;
   } else if (sellerTab === 'Messages') {
@@ -2679,6 +3034,7 @@ $('#seller-view').addEventListener('click', async e => {
   if (e.target.closest('[data-sel-signout]')) { sellerMenuOpen = false; verifiedSellerId = null; activeSeller = null; sellerProducts = []; sellerOrders = []; sellerMessages = []; await U.signOut(auth); return; }
   const oBtn = e.target.closest('[data-sel-order]'); if (oBtn) { const o = sellerOrders.find(x => x.id === oBtn.dataset.selOrder); if (o) openSellerOrderDlg(o); return; }
   const pBtn = e.target.closest('[data-sel-prod]'); if (pBtn && activeSeller) { openProductDlg(pBtn.dataset.selProd ? sellerProducts.find(x => x.id === pBtn.dataset.selProd) : null, activeSeller); return; }
+  const uBtn = e.target.closest('[data-sel-url]'); if (uBtn) { const p = sellerProducts.find(x => x.id === uBtn.dataset.selUrl); if (p) openSellerProdUrlDlg(p); return; }
   const qBtn = e.target.closest('[data-sel-qstock]'); if (qBtn) { const p = sellerProducts.find(x => x.id === qBtn.dataset.selQstock); if (p) openQuickStockDlg(p, 'seller'); return; }
   const dBtn = e.target.closest('[data-sel-del]');
   if (dBtn) {
@@ -2729,7 +3085,8 @@ function syncRoute() {
     if (activeSeller && !sellerProducts.length && !sellerOrders.length) loadSellerData(activeSeller);
   }
 }
-window.addEventListener('hashchange', syncRoute);
+window.addEventListener('hashchange', () => { syncStoreUrlState(); syncRoute(); renderStorefront(); });
+window.addEventListener('popstate', () => { syncStoreUrlState(); syncRoute(); renderStorefront(); });
 
 U.onAuthStateChanged(auth, async u => {
   const route = location.hash.toLowerCase();
@@ -2799,7 +3156,7 @@ U.onAuthStateChanged(auth, async u => {
 
 renderStorefront();
 syncRoute();
-listCol('products').then(l => { if (l.length) { products = l; renderStorefront(); } }).catch(() => {});
+listCol('products').then(l => { catalogLoaded = true; if (l.length) { products = l; renderStorefront(); } }).catch(() => { catalogLoaded = true; renderStorefront(); });
 F.getDoc(F.doc(db, 'settings', 'shop')).then(s => { if (s.data()) { settings = { ...settings, ...s.data() }; applySettingsToStore(true); } }).catch(() => {});
 </script>
 </body>
