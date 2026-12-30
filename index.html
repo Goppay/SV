@@ -3775,43 +3775,139 @@ U.onAuthStateChanged(auth, async u => {
   }
 });
 
-renderStorefront();
-syncRoute();
-listCol('products').then(l => { catalogLoaded = true; if (l.length) { products = l; renderStorefront(); } }).catch(() => { catalogLoaded = true; renderStorefront(); });
-F.getDoc(F.doc(db, 'settings', 'shop')).then(s => { if (s.data()) { settings = { ...settings, ...s.data() }; applySettingsToStore(true); } }).catch(() => {});
+let catalogSynced = false;
+let catalogLoading = false;
+let catalogRetryTimer = null;
+let connPollTimer = null;
 
-function updateOnlineStatus(online) {
+function clearCatalogRetry() {
+  if (catalogRetryTimer) {
+    clearTimeout(catalogRetryTimer);
+    catalogRetryTimer = null;
+  }
+}
+
+async function loadStoreCatalog(force = false) {
+  if (!isAppOnline && !force) return;
+  if (catalogLoading) return;
+  clearCatalogRetry();
+  catalogLoading = true;
+  try {
+    const [prodRes, settRes] = await Promise.allSettled([
+      listCol('products'),
+      F.getDoc(F.doc(db, 'settings', 'shop')),
+    ]);
+
+    const productsOk = prodRes.status === 'fulfilled';
+    const settingsOk = settRes.status === 'fulfilled';
+
+    catalogLoaded = true;
+    if (productsOk && Array.isArray(prodRes.value) && prodRes.value.length) {
+      products = prodRes.value;
+    }
+    if (settingsOk && settRes.value && settRes.value.data()) {
+      settings = { ...settings, ...settRes.value.data() };
+      applySettingsToStore(true);
+    } else if (productsOk) {
+      renderStorefront();
+    }
+
+    if (productsOk && settingsOk) {
+      catalogSynced = true;
+    } else {
+      catalogSynced = false;
+      if (isAppOnline) {
+        catalogRetryTimer = setTimeout(() => {
+          catalogRetryTimer = null;
+          loadStoreCatalog();
+        }, 3500);
+      }
+    }
+  } catch {
+    catalogLoaded = true;
+    catalogSynced = false;
+    if (isAppOnline) {
+      catalogRetryTimer = setTimeout(() => {
+        catalogRetryTimer = null;
+        loadStoreCatalog();
+      }, 3500);
+    }
+  } finally {
+    catalogLoading = false;
+    renderStorefront();
+  }
+}
+
+function updateOnlineStatus(online, forceRefetch = false) {
+  const wasOffline = !isAppOnline;
   isAppOnline = online;
   const ov = $('#offline-overlay');
   if (ov) ov.style.display = online ? 'none' : 'flex';
+
+  if (online && (wasOffline || forceRefetch || !catalogSynced)) {
+    void loadStoreCatalog(true);
+    if (route === '#admin' && isAdmin) void loadAdminData();
+    if (route === '#seller' && activeSeller) void loadSellerData(activeSeller);
+  } else if (!online) {
+    clearCatalogRetry();
+  }
 }
 
-async function verifyConnectivity() {
+async function verifyConnectivity(forceRefetch = false) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     updateOnlineStatus(false);
-    return;
+    return false;
   }
+  let connected = false;
   try {
     const controller = new AbortController();
     const tId = setTimeout(() => controller.abort(), 4000);
     await fetch('https://www.google.com/generate_204', { mode: 'no-cors', signal: controller.signal, cache: 'no-store' });
     clearTimeout(tId);
-    updateOnlineStatus(true);
+    connected = true;
   } catch {
-    const online = typeof navigator !== 'undefined' ? navigator.onLine : false;
-    updateOnlineStatus(online);
+    try {
+      await Promise.race([
+        F.getDoc(F.doc(db, 'settings', 'shop')),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000)),
+      ]);
+      connected = true;
+    } catch {
+      connected = false;
+    }
   }
+  updateOnlineStatus(connected, forceRefetch);
+  return connected;
 }
 
-window.addEventListener('online', () => verifyConnectivity());
-window.addEventListener('offline', () => updateOnlineStatus(false));
+function scheduleConnPoll() {
+  if (connPollTimer) clearTimeout(connPollTimer);
+  const delay = isAppOnline ? 15000 : 4000;
+  connPollTimer = setTimeout(() => {
+    verifyConnectivity().finally(scheduleConnPoll);
+  }, delay);
+}
+
+renderStorefront();
+syncRoute();
+if (isAppOnline) void loadStoreCatalog(true);
+
+window.addEventListener('online', () => { verifyConnectivity(true).finally(scheduleConnPoll); });
+window.addEventListener('offline', () => { updateOnlineStatus(false); scheduleConnPoll(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    verifyConnectivity(!catalogSynced).finally(scheduleConnPoll);
+  }
+});
 const recBtn = $('#btn-reconnect');
 if (recBtn) recBtn.addEventListener('click', () => {
   recBtn.textContent = 'Checking…';
-  verifyConnectivity().finally(() => { recBtn.textContent = 'Try reconnecting'; });
+  verifyConnectivity(true).finally(() => {
+    recBtn.textContent = 'Try reconnecting';
+    scheduleConnPoll();
+  });
 });
-setInterval(() => { verifyConnectivity(); }, 15000);
-verifyConnectivity();
+verifyConnectivity(true).finally(scheduleConnPoll);
 </script>
 </body>
 </html>
